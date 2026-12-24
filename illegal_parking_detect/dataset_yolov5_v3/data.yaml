@@ -1,0 +1,5 @@
+path: E:/learning/Major/IOT/AIOT/AIOT_PROJECT/Final/illegal_parking/dataset_yolov5_v3
+train: images/train
+val: images/val
+nc: 2
+names: ['car_parked', 'car_illegal']

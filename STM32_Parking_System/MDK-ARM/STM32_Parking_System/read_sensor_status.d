@@ -1,0 +1,2 @@
+stm32_parking_system\read_sensor_status.o: read_sensor_status.c
+stm32_parking_system\read_sensor_status.o: read_sensor_status.h

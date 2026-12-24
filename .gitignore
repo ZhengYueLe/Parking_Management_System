@@ -1,0 +1,9 @@
+.idea/
+*.zip
+graph/
+images/
+**/images/
+DEVICES-KEY-*.txt
+*.txt
+*.jpg
+*.png
