@@ -40,3 +40,8 @@ stm32_parking_system\main.o: D:\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h
 stm32_parking_system\main.o: ..\ATK_MW8266_Driver\ATK_MW8266.h
 stm32_parking_system\main.o: ..\CJSON\cJSON.h
 stm32_parking_system\main.o: D:\Keil_v5\ARM\ARMCC\Bin\..\include\stdlib.h
+stm32_parking_system\main.o: ..\CJSON\duties_tool.h
+stm32_parking_system\main.o: ..\Sensor\read_sensor_status.h
+stm32_parking_system\main.o: ..\Sensor\switch_sensor_status.h
+stm32_parking_system\main.o: ..\System\delay.h
+stm32_parking_system\main.o: ..\System\sys.h

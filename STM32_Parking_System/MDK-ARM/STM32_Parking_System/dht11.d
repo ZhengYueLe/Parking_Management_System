@@ -33,5 +33,3 @@ stm32_parking_system\dht11.o: ../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_
 stm32_parking_system\dht11.o: ../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_uart.h
 stm32_parking_system\dht11.o: ..\System\delay.h
 stm32_parking_system\dht11.o: ..\System\sys.h
-stm32_parking_system\dht11.o: D:\Keil_v5\ARM\ARMCC\Bin\..\include\string.h
-stm32_parking_system\dht11.o: D:\Keil_v5\ARM\ARMCC\Bin\..\include\stdio.h

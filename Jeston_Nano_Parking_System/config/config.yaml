@@ -1,0 +1,65 @@
+# ============================================================
+# 智慧停车场监控系统统一配置模板（复制为 config.yaml 后填写）
+# ============================================================
+gateway:
+  tcp_host: "0.0.0.0"
+  tcp_port: 8086
+  local_api_port: 8087             # 断网兜底时供 Web 端直连网关
+  request_timeout_sec: 4.0         # 云端查属性/下命令等待终端回执超时
+  sqlite_path: "./data/parking_gateway.db"
+  dry_run: false                   # true 时不连华为云，仅本地测通 TCP + SQLite
+
+huawei_device:                     # 树莓派 5 网关使用（设备侧 MQTTS）
+  server_uri: "9f5d47fdf1.st1.iotda-device.cn-east-3.myhuaweicloud.com"
+  port: 8883
+  device_id: "6b23a717e094d615928d2482_parkingIot_controller_1"
+  secret: "ba3931e896e69f824ec3b096cd269451"
+  ca_cert_path: "./root.pem"
+
+huawei_app:                        # Web 监控大屏使用（应用侧 HTTPS SDK，免费）
+  app_mode: "huawei_cloud"         # "huawei_cloud" | "local_mock" | "gateway_direct"
+  ak: "YOUR_HUAWEI_AK"
+  sk: "YOUR_HUAWEI_SK"
+  project_id: "YOUR_PROJECT_ID"
+  instance_id: ""                  # 免费基础版通常留空或填控制台实例ID
+  app_endpoint: "https://xxxxxxxxxx.st1.iotda-app.cn-east-3.myhuaweicloud.com"
+  device_id: "xxxxxxxx_parkinglot_controller_1"
+  shadow_poll_interval_sec: 1.5
+
+jetson:
+  gateway_ip: "192.168.1.137"     # 树莓派 5 局域网 IP
+  gateway_port: 8086
+  jetson_ip: "192.168.1.96"      # Jetson Nano 局域网 IP（供 Web 端拉流）
+  gate_stream_port: 5001
+  lot_stream_port: 5002
+  # ---- 路线 C：单个 CSI 摄像头 + 单进程（车牌 + 违停双模型）----
+  camera_flip_method: 0            # CSI 画面旋转：0=正常 2=旋转180°
+  camera_width: 640
+  camera_height: 480
+  yolo_onnx_path: "jetson_ai/models/best.onnx"   # YOLOv5 导出的 ONNX（2 类：car_parked/car_illegal）
+  yolo_conf_thres: 0.45            # YOLO 置信度阈值
+  yolo_iou_thres: 0.45             # NMS IoU 阈值
+  yolo_input_size: 640             # 模型输入边长
+  yolo_max_fps: 10                # GPU 推理实测 12~17 FPS，留余量给车牌与推流
+  plate_conf_thres: 0.85
+  plate_vote_frames: 3             # 连续 3 帧一致才确认车牌
+  plate_stay_dedup_sec: 60         # 车牌持续停留在镜头前时 60s 内不重复上报
+  plate_leave_reset_sec: 5         # 车牌离开画面满 5s 后判定车已离场
+  reentry_min_gap_sec: 5           # 演示友好：入场后 5s 即可结算出场（原 15）
+  illegal_dwell_sec: 3.0           # 违停持续 3s 触发告警（演示友好，原 5）
+  illegal_cooldown_sec: 30         # 同一违停告警冷却时间
+
+parking_rules:
+  total_spots: 3                   # 演示设定：3 个车位（按 YOLO 检测框数扣减）
+  reject_unknown_plate: true       # 路线 C：true = 非白名单一律拒绝抬杆
+  free_duration_sec: 5             # 演示友好：前 5 秒免费（原 10）
+  billing_unit_sec: 5              # 之后每 5 秒计费 1 个单位（原 10）
+  rate_per_unit: 1.0               # 每单位 1.0 元
+  default_whitelist:
+    - { plate: "浙A88888", owner: "VIP车主A", note: "固定月卡" }
+    - { plate: "浙A66666", owner: "物业管理", note: "内部车辆" }
+
+web_dashboard:
+  host: "0.0.0.0"
+  port: 8000
+  sqlite_path: "./data/parking_web.db"

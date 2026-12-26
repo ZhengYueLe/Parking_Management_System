@@ -67,10 +67,13 @@ TIM8 的 Channel1 选 **PWM Generation CH1**，引脚为 PC6。
 
 | 引脚 | User Label | 模式与上下拉 | 用途 |
 |:---:|:---|:---|:---|
-| PC0 | `FLAME_DO` | Input / Pull-up | 火焰传感器 DO，低电平触发 |
-| PC1 | `SMOKE_DO` | Input / Pull-up | MQ-2 烟雾 DO，低电平触发 |
-| PE4 | `KEY0` | Input / Pull-up | 本地抬杆按键 |
-| PE3 | `KEY1` | Input / Pull-up | 消警；长按 2 秒模拟火警 |
+| PC0 | `FLAME_DO` | GPIO_EXTI0 / Pull-up | 火焰传感器 DO，高电平触发 |
+| PC1 | `SMOKE_DO` | GPIO_EXTI1 / Pull-up | MQ-2 烟雾 DO，低电平触发 |
+| PE4 | `KEY0` | GPIO_EXTI4 / Pull-up | 本地抬杆按键 |
+| PE3 | `KEY1` | GPIO_EXTI3 / Pull-up | 消警 |
+| PE2 | `KEY2` | GPIO_EXTI2 / Pull-up | 报警按键（模拟火警） |
+
+PC0 为上升沿触发，其余为下降沿触发；在 NVIC 中使能 EXTI0、EXTI1、EXTI2、EXTI3、EXTI4 中断，回调函数里只置事件标志，计时与闪烁在主循环处理。
 
 PC2/PC3/PC4/PC5（原红外模块）保持未配置。LCD/FSMC 相关引脚 PB0、PD0/1/4/5/8/9/10/14/15、PE7~15、PG0、PG12 也保持未配置，由 `lcd_init()` 自行初始化。
 

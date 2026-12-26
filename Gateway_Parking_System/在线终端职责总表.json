@@ -1,0 +1,24 @@
+{
+  "LightMonitorControl": {
+    "props": {
+      "light1Status": "192.168.1.39",
+      "light2Status": "192.168.1.39"
+    },
+    "commands": {
+      "LIGHT1_SWITCH": "192.168.1.39",
+      "LIGHT2_SWITCH": "192.168.1.39"
+    }
+  },
+  "SensorMonitorControl": {
+    "props": {
+      "sensor1Temperature": "192.168.1.39",
+      "sensor1Humid": "192.168.1.39",
+      "sensor2Temperature": "192.168.1.39",
+      "sensor2Humid": "192.168.1.39"
+    },
+    "commands": {
+      "SENSOR1_SWITCH": "192.168.1.39",
+      "SENSOR2_SWITCH": "192.168.1.39"
+    }
+  }
+}
