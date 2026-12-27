@@ -39,7 +39,7 @@ for _p in (_HERE, _ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import jetson_lot as jl
+import jetson_Iot as jl
 
 
 BACKENDS = {

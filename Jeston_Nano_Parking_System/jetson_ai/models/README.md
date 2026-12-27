@@ -1,6 +1,6 @@
 # Jetson 运行模型
 
-现场视觉入口 [jetson_lot.py](../lot_usb_py36/jetson_lot.py) 使用本目录的 `best.onnx`。配置模板的 `jetson.yolo_onnx_path` 指向 `jetson_ai/models/best.onnx`。部署时也可以填写模型的绝对路径。
+现场视觉入口 [jetson_Iot.py](../lot_usb_py36/jetson_Iot.py) 使用本目录的 `best.onnx`。配置模板的 `jetson.yolo_onnx_path` 指向 `jetson_ai/models/best.onnx`。部署时也可以填写模型的绝对路径。
 
 | 项目 | 仓库内模型 |
 | --- | --- |
@@ -19,7 +19,7 @@
 
 ```bash
 python3 -c "import onnx; m=onnx.load('jetson_ai/models/best.onnx'); print([(t.name,[d.dim_value for d in t.type.tensor_type.shape.dim]) for t in (m.graph.input[0],m.graph.output[0])]); print([(o.domain,o.version) for o in m.opset_import])"
-python3 jetson_ai/lot_usb_py36/jetson_lot.py --selftest
+python3 jetson_ai/lot_usb_py36/jetson_Iot.py --selftest
 ```
 
 OpenCV DNN 代码选择 CUDA 后端与 `DNN_TARGET_CUDA`，设置失败时配置 CPU 后端。现场推理频率由 `jetson.yolo_max_fps` 与实机推理耗时共同决定。实际视频、车位和抓拍的验证见 [Jetson 运行与验收](../../../docs/05_Jetson实机调优与实验记录.md)。

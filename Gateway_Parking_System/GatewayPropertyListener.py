@@ -289,11 +289,21 @@ class GatewayPropertyListener(PropertyListener):
                                  format(terminal_ip,msg_prop_post))
                     
                     dict_prop_post=json.loads(msg_prop_post)
-                    if  dict_prop_post['msg_type']=="prop_post":                        
-                        service_property.service_id =dict_prop_post['service_id']
-                        dict_prop_post.pop('msg_type')
-                        dict_prop_post.pop('service_id')
-                        service_property.properties = dict_prop_post                    
+                    if  dict_prop_post.get('msg_type')=="prop_post":                        
+                        service_property.service_id =dict_prop_post.get('service_id', '')
+                        # 兼容两种终端上报格式：
+                        #   嵌套：{"properties": {"fireStatus": false}}
+                        #   扁平：{"fireStatus": false}
+                        # 网关向云端提交时都必须是扁平属性。
+                        properties = dict_prop_post.get('properties')
+                        if isinstance(properties, dict):
+                            service_property.properties = properties
+                        else:
+                            service_property.properties = {
+                                key: value
+                                for key, value in dict_prop_post.items()
+                                if key not in ('msg_type', 'service_id')
+                            }
                         lst_service_property = [service_property] 
                         logger.info("网关向云端转发属性提交消息{}\n\n". format(msg_prop_post))
                         self.mqtt_client.report_properties(lst_service_property ) #上报属性，影子存储

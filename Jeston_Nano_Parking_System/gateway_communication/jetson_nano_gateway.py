@@ -1,16 +1,14 @@
 # -*- coding: utf-8 -*-
 """Jetson Nano 与网关的通信层。
 
-函数命名对齐 STM32 侧：
-
-    on_Received_Gateway_Message(message)
-    jetson_nano_propset_process(request_id, service_id, properties)
-    jetson_nano_propget_process(request_id, service_id, props)
-    jetson_nano_command_process(request_id, service_id, command_name, paras)
-    jetson_nano_property_post_to_gateway(service_id, props)
+on_Received_Gateway_Message(message)
+jetson_nano_propset_process(request_id, service_id, properties)
+jetson_nano_propget_process(request_id, service_id, props)
+jetson_nano_command_process(request_id, service_id, command_name, paras)
+jetson_nano_property_post_to_gateway(service_id, props)
 
 通信方式按 Gateway_Parking_System 的实际接收逻辑实现：
-TCP 原始 JSON，不带换行；每条报文一次发送，长度不超过 512 字节。
+TCP 原始 JSON，不带换行；每条报文一次发送，长度不超过网关当前接收上限 4096 字节。
 """
 
 import codecs
@@ -20,20 +18,24 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional
 
-from .protocol_constants import (
-    JETSON_NANO_DUTIES,
-    MSG_COMMAND,
-    MSG_COMMAND_RSP,
-    MSG_DEV_DUTIES,
-    MSG_PROP_GET,
-    MSG_PROP_GET_RSP,
-    MSG_PROP_POST,
-    MSG_PROP_SET,
-    MSG_PROP_SET_RSP,
-)
+MAX_MESSAGE_BYTES = 4096
+SEND_GAP_SEC = 1.0
 
-MAX_MESSAGE_BYTES = 512
-SEND_GAP_SEC = 0.02
+# Jetson 端职责声明：服务名和属性名直接使用《说明.md》/STM32 中的原始字符串。
+JETSON_NANO_DUTIES = {
+    "VehicleAccessMonitorControl": {
+        "props": ["plateNumber", "eventTime"],
+        "commands": [],
+    },
+    "VehicleMonitorControl": {
+        "props": ["parkingRegular", "illegalPlate", "snapshot"],
+        "commands": [],
+    },
+    "EnvironmentMonitorControl": {
+        "props": ["totalSpots", "freeSpots"],
+        "commands": [],
+    },
+}
 
 _sock: Optional[socket.socket] = None
 _recv_thread: Optional[threading.Thread] = None
@@ -58,7 +60,7 @@ def jetson_nano_device_send(message: str) -> bool:
 
     data = message.encode("utf-8")
     if len(data) > MAX_MESSAGE_BYTES:
-        print("[网关] 发送失败：报文长度 %d 超过网关 512 字节限制" % len(data))
+        print("[网关] 发送失败：报文长度 %d 超过网关 4096 字节限制" % len(data))
         return False
 
     sock = _sock
@@ -69,7 +71,7 @@ def jetson_nano_device_send(message: str) -> bool:
     with _send_lock:
         try:
             sock.sendall(data)
-            # 网关按 recv(512) 收完整 JSON，无换行分隔。逐条留一点间隔，
+            # 网关按 recv(4096) 收完整 JSON，无换行分隔。每条发送后至少间隔 1 秒，
             # 避免两条报文被合并到同一次 recv 中。
             time.sleep(SEND_GAP_SEC)
             return True
@@ -79,23 +81,22 @@ def jetson_nano_device_send(message: str) -> bool:
 
 
 def _send_dev_duties(duties: Dict[str, Any]) -> bool:
-    payload: Dict[str, Any] = {"msg_type": MSG_DEV_DUTIES}
+    payload: Dict[str, Any] = {"msg_type": "dev_duties"}
     payload.update(duties)
     text = _dump_json(payload)
     if len(text.encode("utf-8")) <= MAX_MESSAGE_BYTES:
         return jetson_nano_device_send(text)
 
-    # 正常情况下 Jetson 的三个服务远小于 512 字节；若以后服务增多，
+    # 正常情况下 Jetson 的三个服务远小于 4096 字节；若以后服务增多，
     # 则按服务拆分 dev_duties，网关会把它们合并到职责总表。
     ok = True
     for service_id, spec in duties.items():
-        one = {"msg_type": MSG_DEV_DUTIES, service_id: spec}
+        one = {"msg_type": "dev_duties", service_id: spec}
         ok = jetson_nano_device_send(_dump_json(one)) and ok
     return ok
 
 
 def jetson_nano_gateway_connect(host: str, port: int,
-                                duties: Optional[Dict[str, Any]] = None,
                                 prop_get_provider: Optional[Callable[[str], Dict[str, Any]]] = None,
                                 command_provider: Optional[Callable[[str, str, Any], Any]] = None) -> None:
     """连接网关并发送 dev_duties。
@@ -120,7 +121,7 @@ def jetson_nano_gateway_connect(host: str, port: int,
     _recv_thread = threading.Thread(target=_recv_loop, name="gateway-recv", daemon=True)
     _recv_thread.start()
 
-    _send_dev_duties(duties if duties is not None else JETSON_NANO_DUTIES)
+    _send_dev_duties(JETSON_NANO_DUTIES)
 
 
 def jetson_nano_gateway_close() -> None:
@@ -212,14 +213,14 @@ def on_Received_Gateway_Message(message: str) -> None:
     request_id = msg.get("request_id", "")
     service_id = msg.get("service_id", "")
 
-    if msg_type == MSG_COMMAND:
+    if msg_type == "command":
         command_name = msg.get("command_name", "")
         paras = msg.get("paras") or {}
         jetson_nano_command_process(request_id, service_id, command_name, paras)
-    elif msg_type == MSG_PROP_SET:
+    elif msg_type == "prop_set":
         properties = msg.get("properties") or {}
         jetson_nano_propset_process(request_id, service_id, properties)
-    elif msg_type == MSG_PROP_GET:
+    elif msg_type == "prop_get":
         props = msg.get("props") or []
         jetson_nano_propget_process(request_id, service_id, props)
     else:
@@ -235,7 +236,7 @@ def jetson_nano_propset_process(request_id: str, service_id: str,
     """
     print("[网关] prop_set: service=%s properties=%s" % (service_id, properties))
     response = {
-        "msg_type": MSG_PROP_SET_RSP,
+        "msg_type": "prop_set_rsp",
         "request_id": request_id,
         "service_id": service_id,
     }
@@ -262,7 +263,7 @@ def jetson_nano_propget_process(request_id: str, service_id: str,
         result = dict(state)
 
     response = {
-        "msg_type": MSG_PROP_GET_RSP,
+        "msg_type": "prop_get_rsp",
         "request_id": request_id,
         "service_id": service_id,
         "properties": result,
@@ -286,7 +287,7 @@ def jetson_nano_command_process(request_id: str, service_id: str,
             print("[网关] 命令处理失败: %s" % exc)
 
     response = {
-        "msg_type": MSG_COMMAND_RSP,
+        "msg_type": "command_rsp",
         "request_id": request_id,
         "service_id": service_id,
     }
@@ -302,7 +303,7 @@ def jetson_nano_property_post_to_gateway(service_id: str,
     因此这里按网关实际解析把属性平铺到与 service_id 同级。
     """
     payload: Dict[str, Any] = {
-        "msg_type": MSG_PROP_POST,
+        "msg_type": "prop_post",
         "service_id": service_id,
     }
     if isinstance(props, dict):

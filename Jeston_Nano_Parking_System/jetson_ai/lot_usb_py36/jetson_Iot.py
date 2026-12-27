@@ -34,17 +34,17 @@ Jetson 端在日志和 HTTP /health 中使用 ``jetson_gate`` 作为身份标识
 ----
 在项目根目录执行::
 
-    python3 jetson_ai/lot_usb_py36/jetson_lot.py --config config/config.yaml
+    python3 jetson_ai/lot_usb_py36/jetson_Iot.py --config config/config.yaml
 
 不接摄像头也能验证网络和上报逻辑::
 
-    python3 jetson_ai/lot_usb_py36/jetson_lot.py --config config/config.yaml --no-camera
+    python3 jetson_ai/lot_usb_py36/jetson_Iot.py --config config/config.yaml --no-camera
 
 只跑状态机自测::
 
-    python3 jetson_ai/lot_usb_py36/jetson_lot.py --selftest
+    python3 jetson_ai/lot_usb_py36/jetson_Iot.py --selftest
 
-通信层实现见 ``gateway_comm/``。
+通信层实现见 ``gateway_communication/``。
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,21 +62,11 @@ _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 if _ROOT not in sys.path:
     sys.path.insert(0, _ROOT)
 
-from gateway_comm import (                           # noqa: E402
-    DEVICE_NAME,
-    JETSON_NANO_DUTIES,
-    SERVICE_ENVIRONMENT,
-    SERVICE_VEHICLE_ACCESS,
-    SERVICE_VEHICLE_MONITOR,
+from gateway_communication import (                           # noqa: E402
     jetson_nano_gateway_close,
     jetson_nano_gateway_connect,
     jetson_nano_property_post_to_gateway,
 )
-
-# ---------------------------------------------------------------------------
-# 常量
-# ---------------------------------------------------------------------------
-DEVICE = DEVICE_NAME
 
 # YOLO 类别顺序（必须与训练时 data.yaml 的 names 顺序一致）
 CLS_PARKED = 0
@@ -367,6 +357,7 @@ class LotStateMachine:
         self.spot_occupied = False
         self.parking_regular = True
         self.illegal_plate = ""
+        self.illegal_snapshot = ""
 
         self._illegal_since = 0.0
         self._last_illegal_report = 0.0
@@ -499,16 +490,16 @@ class LotStateMachine:
         """VehicleAccessMonitorControl 车牌事件载荷。"""
         return {"plateNumber": plate, "eventTime": event_time}
 
-    def illegal_properties(self, snapshot: str = "") -> Dict[str, Any]:
+    def illegal_properties(self, snapshot: Optional[str] = None) -> Dict[str, Any]:
         """VehicleMonitorControl 违停上报；eventTime 留给车牌进出场。"""
         with self._lock:
-            props: Dict[str, Any] = {
+            if snapshot is not None:
+                self.illegal_snapshot = snapshot
+            return {
                 "parkingRegular": self.parking_regular,
                 "illegalPlate": self.illegal_plate,
+                "snapshot": self.illegal_snapshot,
             }
-            if snapshot:
-                props["snapshot"] = snapshot
-            return props
 
     def vehicle_access_query_state(self) -> Dict[str, Any]:
         """VehicleAccessMonitorControl 的 prop_get 应答。"""
@@ -524,6 +515,7 @@ class LotStateMachine:
             return {
                 "parkingRegular": self.parking_regular,
                 "illegalPlate": self.illegal_plate,
+                "snapshot": self.illegal_snapshot,
             }
 
 
@@ -556,7 +548,7 @@ def _start_stream_server(app: "JetsonLotApp", port: int) -> Optional[_ReusableHT
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
             if path == "/health":
-                body = json.dumps({"status": "ok", "device": DEVICE}).encode("utf-8")
+                body = json.dumps({"status": "ok", "device": "jetson_gate"}).encode("utf-8")
                 self._send_body(body, "application/json; charset=utf-8")
                 return
 
@@ -681,12 +673,12 @@ class JetsonLotApp:
 
     # -- 网络 -----------------------------------------------------------
     def _service_properties(self, service_id: str) -> Dict[str, Any]:
-        """供 gateway_comm 的 prop_get 处理函数读取当前属性状态。"""
-        if service_id == SERVICE_ENVIRONMENT:
+        """供 gateway_communication 的 prop_get 处理函数读取当前属性状态。"""
+        if service_id == "EnvironmentMonitorControl":
             return self.state.env_properties(self.total_spots)
-        if service_id == SERVICE_VEHICLE_ACCESS:
+        if service_id == "VehicleAccessMonitorControl":
             return self.state.vehicle_access_query_state()
-        if service_id == SERVICE_VEHICLE_MONITOR:
+        if service_id == "VehicleMonitorControl":
             return self.state.vehicle_monitor_query_state()
         return {}
 
@@ -777,10 +769,10 @@ class JetsonLotApp:
                 ev = self.state.on_plate(plate, now)
                 if ev:
                     print("[%s] 车牌确认: %s" % (_fmt_time(), plate))
-                    jetson_nano_property_post_to_gateway(SERVICE_VEHICLE_ACCESS,
+                    jetson_nano_property_post_to_gateway("VehicleAccessMonitorControl",
                                self.state.vehicle_properties(ev["plate"], ev["event_time"]))
                     # 车位状态随车牌进场一起刷新（让大屏立刻有反馈）
-                    jetson_nano_property_post_to_gateway(SERVICE_ENVIRONMENT,
+                    jetson_nano_property_post_to_gateway("EnvironmentMonitorControl",
                                self.state.env_properties(self.total_spots))
             elif candidate:
                 self.state.mark_plate_seen(candidate, now)
@@ -810,16 +802,16 @@ class JetsonLotApp:
             now = time.time()
             ev = self.state.on_detections(dets, now, total_spots=self.total_spots)
             if ev.get("spot_changed"):
-                jetson_nano_property_post_to_gateway(SERVICE_ENVIRONMENT,
+                jetson_nano_property_post_to_gateway("EnvironmentMonitorControl",
                            self.state.env_properties(self.total_spots))
             if ev.get("illegal_changed"):
                 snap = self._save_snapshot(frame) if not ev["parking_regular"] else ""
-                jetson_nano_property_post_to_gateway(SERVICE_VEHICLE_MONITOR,
+                jetson_nano_property_post_to_gateway("VehicleMonitorControl",
                            self.state.illegal_properties(snapshot=snap))
                 print("[%s] 违停状态变化: regular=%s illegalPlate=%s snapshot=%s" % (
                     _fmt_time(now), ev["parking_regular"], ev["illegal_plate"] or "-", snap or "-"))
             elif ev.get("illegal_plate_changed"):
-                jetson_nano_property_post_to_gateway(SERVICE_VEHICLE_MONITOR, {"illegalPlate": ev["illegal_plate"]})
+                jetson_nano_property_post_to_gateway("VehicleMonitorControl", {"illegalPlate": ev["illegal_plate"]})
 
             self._update_preview(frame, dets)
             elapsed = time.time() - start
@@ -835,9 +827,9 @@ class JetsonLotApp:
                 print("[%s] 车牌离开画面 %s，判定出场" % (
                     _fmt_time(), ev["plate"]))
                 # 同一车牌 + 新 eventTime → 规则引擎走"出场结算"分支
-                jetson_nano_property_post_to_gateway(SERVICE_VEHICLE_ACCESS,
+                jetson_nano_property_post_to_gateway("VehicleAccessMonitorControl",
                            self.state.vehicle_properties(ev["plate"], ev["event_time"]))
-                jetson_nano_property_post_to_gateway(SERVICE_ENVIRONMENT,
+                jetson_nano_property_post_to_gateway("EnvironmentMonitorControl",
                            self.state.env_properties(self.total_spots))
 
     # -- 运行 -----------------------------------------------------------
@@ -845,7 +837,7 @@ class JetsonLotApp:
         print("=" * 62)
         print("路线 C · Jetson 单进程双模型停车场终端")
         print("  网关      : %s:%d" % (self.host, self.port))
-        print("  设备身份  : %s" % DEVICE)
+        print("  设备身份  : jetson_gate")
         print("  车位总数  : %d" % self.total_spots)
         print("  视频与抓拍: %d (/video_feed, /snapshots)" % self.stream_port)
         print("  摄像头    : %s" % ("禁用（--no-camera）" if self.no_camera else "CSI"))
@@ -864,7 +856,6 @@ class JetsonLotApp:
         jetson_nano_gateway_connect(
             self.host,
             self.port,
-            JETSON_NANO_DUTIES,
             self._service_properties,
         )
         print("[启动] 已连接网关，dev_duties 已发送")
@@ -874,7 +865,7 @@ class JetsonLotApp:
             print("[启动] HTTP 推流/抓拍服务已监听 :%d" % self.stream_port)
 
         # 初始车位状态上报一次
-        jetson_nano_property_post_to_gateway(SERVICE_ENVIRONMENT, self.state.env_properties(self.total_spots))
+        jetson_nano_property_post_to_gateway("EnvironmentMonitorControl", self.state.env_properties(self.total_spots))
 
         cap = None
         threads: List[threading.Thread] = []
@@ -1015,10 +1006,16 @@ def _selftest() -> None:
     assert r["parking_regular"] is False, "持续违停应报警"
     print("[OK] 违停达 dwell 报警")
 
+    sm.illegal_properties(snapshot="illegal_20261226_170000.jpg")
+    assert sm.vehicle_monitor_query_state()["snapshot"] == "illegal_20261226_170000.jpg", "snapshot 属性应可查询"
+    print("[OK] snapshot 属性可查询")
+
     # 恢复
     r = sm.on_detections([(10, 10, 100, 100, 0.9, CLS_PARKED)], t + 21, total_spots=3)
     assert r["parking_regular"] is True, "回到正常应清除违停"
-    print("[OK] 恢复正常清除违停")
+    sm.illegal_properties(snapshot="")
+    assert sm.vehicle_monitor_query_state()["snapshot"] == "", "恢复正常后 snapshot 应清空"
+    print("[OK] 恢复正常清除违停与 snapshot")
 
     print("\n全部自测通过 [OK]")
 

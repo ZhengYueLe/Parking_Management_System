@@ -35,8 +35,12 @@ import traceback
 
 from GatewayController import *
 
-logging.basicConfig(level=logging.INFO,format="%(asctime)s - %(threadName)s - \
-                     %(filename)s[%(funcName)s] - %(levelname)s: %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="\033[34m%(asctime)s\033[0m - %(threadName)s - "
+           "%(filename)s[%(funcName)s] - %(levelname)s: %(message)s",
+    force=True,
+)
 logger = logging.getLogger(__name__)
 
 #5.  自定义函数_async_raise
@@ -90,8 +94,8 @@ if __name__ == '__main__':
    #(6.2.1)准备自己的连接参数
     server_uri = "9f5d47fdf1.st1.iotda-device.cn-east-3.myhuaweicloud.com"
     port = 8883
-    device_id = "6afd3fe9e094d61592848ca4_gateway_controller_1"
-    secret = "7f2c6214caac76b98b4ac9e4c67bd21e"
+    device_id = "6b23a717e094d615928d2482_parkingIot_controller_1"
+    secret = "ba3931e896e69f824ec3b096cd269451"
     iot_ca_cert_path = "./root.pem"
      
     #(6.2.2)准备自己的连接参数
@@ -166,7 +170,7 @@ if __name__ == '__main__':
             套接字端口号参数失效，但这两个线程依然存在，依然会被调度。
 
                   一旦原先thd_receive_msg_from_term线程被调度，当执行其中
-            str_recv_data = skt_server_x.recv(512)语句时便会抛出异常
+            str_recv_data = skt_server_x.recv(4096)语句时便会抛出异常
             ConnectionResetError: [Errno 104] Connection reset by peer；
 
                  一旦原先thd_receive_msg_from_term线程被调度当执行其中

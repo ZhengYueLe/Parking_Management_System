@@ -221,14 +221,14 @@ class GatewayController:
         while True:   
             str_msg_dev_to_gtw=" "
             try:                                        
-                  str_msg_dev_to_gtw = skt_server_x.recv(512).decode(encoding = "utf-8") 
+                  str_msg_dev_to_gtw = skt_server_x.recv(4096).decode(encoding = "utf-8")
                   if str_msg_dev_to_gtw[0]!='{' or str_msg_dev_to_gtw[-1]!='}':   
                       continue
             except: #如果当前终端下线异常，调用skt_server_x会出现异常
                break#退出循环，函数返回，线程终止 
         	
             '''
-            查收一次套结字接受缓冲区(512字节)，如有终端设备（STM32/ETSON）
+            查收一次套结字接受缓冲区(4096字节)，如有终端设备（STM32/ETSON）
             上报的消息则线程继续，否则线程阻塞
            '''
             logger.info("网关通过WIFI收到来自设备{}的消息:{}".format(tup_client_x,str_msg_dev_to_gtw))        

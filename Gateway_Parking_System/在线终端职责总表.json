@@ -1,24 +1,60 @@
 {
   "LightMonitorControl": {
     "props": {
-      "light1Status": "192.168.1.39",
-      "light2Status": "192.168.1.39"
+      "lightStatus": "192.168.1.53",
+      "lightBrightness": "192.168.1.53"
     },
     "commands": {
-      "LIGHT1_SWITCH": "192.168.1.39",
-      "LIGHT2_SWITCH": "192.168.1.39"
+      "LIGHT_SWITCH": "192.168.1.53",
+      "LIGHT_SWITCH_BRIGHTNESS": "192.168.1.53"
     }
   },
-  "SensorMonitorControl": {
+  "FireMonitorControl": {
     "props": {
-      "sensor1Temperature": "192.168.1.39",
-      "sensor1Humid": "192.168.1.39",
-      "sensor2Temperature": "192.168.1.39",
-      "sensor2Humid": "192.168.1.39"
+      "fireStatus": "192.168.1.53"
+    },
+    "commands": {}
+  },
+  "SmokeMonitorControl": {
+    "props": {
+      "smokeStatus": "192.168.1.53"
+    },
+    "commands": {}
+  },
+  "VehicleAccessMonitorControl": {
+    "props": {
+      "plateNumber": "192.168.1.96",
+      "eventTime": "192.168.1.96",
+      "gateStatus": "192.168.1.53"
     },
     "commands": {
-      "SENSOR1_SWITCH": "192.168.1.39",
-      "SENSOR2_SWITCH": "192.168.1.39"
+      "GEAR_OPEN": "192.168.1.53"
+    }
+  },
+  "VehicleMonitorControl": {
+    "props": {
+      "parkingRegular": "192.168.1.96",
+      "illegalPlate": "192.168.1.96",
+      "snapshot": "192.168.1.96"
+    },
+    "commands": {}
+  },
+  "EnvironmentMonitorControl": {
+    "props": {
+      "temperature": "192.168.1.53",
+      "humid": "192.168.1.53",
+      "ambientLight": "192.168.1.53",
+      "totalSpots": "192.168.1.96",
+      "freeSpots": "192.168.1.96"
+    },
+    "commands": {}
+  },
+  "AlarmMonitorControl": {
+    "props": {
+      "alarmActive": "192.168.1.53"
+    },
+    "commands": {
+      "ALARM_RESET": "192.168.1.53"
     }
   }
 }

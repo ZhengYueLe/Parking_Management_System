@@ -69,6 +69,10 @@ volatile uint8_t exti_key2_event = 0;
 volatile uint8_t gear_open_event = 0;
 static uint8_t key2_alarm_latched = 0;
 static uint32_t last_report_tick = 0;
+static uint8_t report_service_idx = 0;   /* 下一次要上报的服务下标 */
+static uint8_t report_services_left = 0;  /* 本轮还没处理的服务数 */
+static uint8_t report_cycle_active = 0;  /* 当前是否处于一轮上报中 */
+static uint32_t report_due_tick = 0;    /* 下一次上报服务的时刻 */
 static uint8_t alarm_report_left = 0;
 static uint32_t alarm_report_due = 0;
 static const int alarm_report_idx[3] = {1, 2, 6};  /* fire / smoke / alarm */
@@ -115,7 +119,7 @@ void stm32_propset_process( char* request_id, char* service_id,cJSON *properties
 		cJSON_AddStringToObject(json_prop_set_rsp, "service_id", service_id);		
 		char* str_stm32_to_gtw= cJSON_Print(json_prop_set_rsp);
 		printf("\nSTM32 prop_set消息应答:%s\n",str_stm32_to_gtw);	
-		//STM32_Device_Send(str_stm32_to_gtw);//向网关发送JSON格式字符串
+		STM32_Device_Send(str_stm32_to_gtw);//向网关发送JSON格式字符串
 		cJSON_Delete(json_prop_set_rsp);//释放cJSON_CreateObject生成的字典堆内存				
 		cJSON_free(str_stm32_to_gtw);	//释放cJSON_Print生成的字符串堆内存
 			
@@ -283,7 +287,7 @@ void stm32_propget_process(char* request_id,char* service_id,cJSON * props)
 		cJSON_AddItemToObject(json_prop_get_rsp, "properties", json_properties);
 		char* str_stm32_to_gtw= cJSON_Print(json_prop_get_rsp);
 		printf("\nSTM32 prop_get消息应答:%s\n",str_stm32_to_gtw);
-		//STM32_Device_Send(str_stm32_to_gtw);//向网关发送JSON格式字符串
+		STM32_Device_Send(str_stm32_to_gtw);//向网关发送JSON格式字符串
 		cJSON_Delete(json_prop_get_rsp);//释放cJSON_CreateObject生成的字典堆内存
 		cJSON_free(str_stm32_to_gtw);//释放cJSON_Print生成的字符串堆内存
 }
@@ -344,7 +348,7 @@ void stm32_command_process(char* request_id,char* service_id,
 		
 		char* str_stm32_to_gtw= cJSON_Print(json_command_rsp);	
 		printf("\nSTM32 command消息应答:%s\n",str_stm32_to_gtw); 
-		//STM32_Device_Send(str_stm32_to_gtw);  // 本地测试先不发送
+		STM32_Device_Send(str_stm32_to_gtw);  // 本地测试先不发送
 				//将JSON格式字符串，向网关（TCP服务器）发送	
 		cJSON_Delete(json_command_rsp);
 		cJSON_free(str_stm32_to_gtw);				
@@ -574,7 +578,7 @@ void stm32_property_post_to_gateway(const char* service_id, cJSON * props  )
 		cJSON_AddItemToObject(json_property_post,"properties",json_properties);
 		char* str_stm32_to_gtw= cJSON_Print(json_property_post);
 		printf("\nSTM32一次属性提交：%s\n",str_stm32_to_gtw);	
-		//STM32_Device_Send(str_stm32_to_gtw);
+		STM32_Device_Send(str_stm32_to_gtw);
 		cJSON_Delete(json_property_post);	//释放cJSON_CreateObject生成的字典堆内存				
 		cJSON_free(str_stm32_to_gtw);//释放cJSON_Print生成的字符串堆内存						
 } 	
@@ -692,12 +696,12 @@ int main(void)
 	cJSON * alarm_props_arr = cJSON_GetObjectItemCaseSensitive(alarm_service, "props");
 	
 	//(2) 请求与网关建立TCP连接（支持socket通信）  // 本地硬件测试：连接与发送已全部注释
-	//if (ATK_MW8266_detect()==0)
-	  //while(1);	//如果检测不到WIFI通信模组8266，结束
-	//if (WIFI_Connect("9201","92019201")==0)//连接书房路由器	
-	  //while(1);	//如果无法接入WIFI路由器，结束
-	//if (tcpserver_connect("192.168.1.39","8086")==0) // 这里连接树莓派网关 192.168.1.39:8086
-	  //while(1); //如果无法与网关建立TCP连接，结束
+	if (ATK_MW8266_detect()==0)
+	  while(1);	//如果检测不到WIFI通信模组8266，结束
+	if (WIFI_Connect("9201","92019201")==0)//连接书房路由器	
+	  while(1);	//如果无法接入WIFI路由器，结束
+	if (tcpserver_connect("192.168.1.39","8086")==0) // 这里连接树莓派网关 192.168.1.39:8086
+	  while(1); //如果无法与网关建立TCP连接，结束
 	
 	//(3)设备上线初始，向网关注册自己职责			
 	/*
@@ -710,7 +714,7 @@ int main(void)
 	 */	
 	char* str_json_my_duties=cJSON_Print(json_my_duties);
 	printf("本STM32单片机的职责:%s\n",str_json_my_duties);
-	//STM32_Device_Send(str_json_my_duties);	// 本地测试先不发送给网关
+	STM32_Device_Send(str_json_my_duties);
 	cJSON_free(str_json_my_duties);// 释放cJSON_Print生成的字符串占用的堆内存
 	
   /* USER CODE END 2 */
@@ -776,15 +780,37 @@ int main(void)
 		}
 	}
 
-	/* (5) 每 6 秒向网关上报一次全部属性 */
-	if ((uint32_t)(HAL_GetTick() - last_report_tick) >= 6000u) {
-		last_report_tick = HAL_GetTick();
-		for (int i = 0; i < 7; i++) {
-			cJSON * props = cJSON_GetObjectItemCaseSensitive(services[i], "props");
-			if (props == NULL ||  cJSON_GetArraySize(props) == 0)
+	/* (5) 每 30 秒启动一轮服务上报；每个有效服务之间间隔 3 秒，用状态机计数，不阻塞主循环 */
+	if (!report_cycle_active) {
+		if ((uint32_t)(HAL_GetTick() - last_report_tick) >= 30000u) {
+			last_report_tick = HAL_GetTick();
+			report_service_idx = 0;
+			report_services_left = 7;
+			report_cycle_active = 1;
+			report_due_tick = HAL_GetTick();
+		}
+	}
+	if (report_cycle_active && (int32_t)(HAL_GetTick() - report_due_tick) >= 0) {
+		for (int n = 0; n < 7; n++) {
+			int i;
+			cJSON * props;
+			if (report_services_left == 0)
+				break;
+			i = report_service_idx;
+			report_service_idx++;
+			if (report_service_idx >= 7)
+				report_service_idx = 0;
+			report_services_left--;
+			props = cJSON_GetObjectItemCaseSensitive(services[i], "props");
+			if (props == NULL || cJSON_GetArraySize(props) == 0)
 				continue;
 			stm32_property_post_to_gateway(service_names[i], props);
+			break;
 		}
+		if (report_services_left > 0)
+			report_due_tick = HAL_GetTick() + 3000u;
+		else
+			report_cycle_active = 0;
 	}
 
 	HAL_Delay(10);

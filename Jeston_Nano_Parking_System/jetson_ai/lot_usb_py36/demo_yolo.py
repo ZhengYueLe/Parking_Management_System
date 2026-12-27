@@ -27,18 +27,18 @@ import cv2
 import numpy as np
 
 # 以脚本方式运行时，把本目录与项目根目录加入 sys.path，
-# 这样无论仓库放在哪都能 import jetson_lot 和 gateway_comm。
+# 这样无论仓库放在哪都能 import jetson_Iot 和 gateway_communication。
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.abspath(os.path.join(_HERE, "..", ".."))
 for _p in (_HERE, _ROOT):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-import jetson_lot as jl
+import jetson_Iot as jl
 
 
 class DemoDetector(jl.YoloOnnxDetector):
-    # 复用 jetson_lot 的 letterbox / NMS 逻辑，只切换计算后端
+    # 复用 jetson_Iot 的 letterbox / NMS 逻辑，只切换计算后端
     def __init__(self, onnx_path, backend="cuda-fp16", **kw):
         super(DemoDetector, self).__init__(onnx_path, **kw)
         if backend == "cpu":

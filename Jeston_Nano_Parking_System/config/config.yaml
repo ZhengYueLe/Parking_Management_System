@@ -27,7 +27,7 @@ huawei_app:                        # Web 监控大屏使用（应用侧 HTTPS SD
   shadow_poll_interval_sec: 1.5
 
 jetson:
-  gateway_ip: "192.168.1.137"     # 树莓派 5 局域网 IP
+  gateway_ip: "192.168.1.39"      # 树莓派 5 局域网 IP
   gateway_port: 8086
   jetson_ip: "192.168.1.96"      # Jetson Nano 局域网 IP（供 Web 端拉流）
   gate_stream_port: 5001
