@@ -28,9 +28,11 @@
 "stm32_parking_system\dht11.o"
 "..\ATK_MW8266_Driver\ATK_MW8266.lib"
 "stm32_parking_system\cjson.o"
+"stm32_parking_system\duties_tool.o"
 "stm32_parking_system\read_sensor_status.o"
+"stm32_parking_system\switch_sensor_status.o"
 "stm32_parking_system\delay.o"
---strict --scatter "STM32_Parking_System\STM32_Parking_System.sct"
+--library_type=microlib --strict --scatter "STM32_Parking_System\STM32_Parking_System.sct"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers
 --list "STM32_Parking_System.map" -o STM32_Parking_System\STM32_Parking_System.axf
