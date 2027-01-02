@@ -44,12 +44,12 @@ class ConnectionManager:
         if not targets:
             return
         text = json.dumps(payload, ensure_ascii=False)
-        dead: List[WebSocket] = []
-        for ws in targets:
-            try:
-                await ws.send_text(text)
-            except Exception:  # noqa: BLE001 - 客户端已断开
-                dead.append(ws)
+        outcomes = await asyncio.gather(
+            *(asyncio.wait_for(ws.send_text(text), timeout=1) for ws in targets),
+            return_exceptions=True,
+        )
+        dead = [ws for ws, outcome in zip(targets, outcomes)
+                if isinstance(outcome, Exception)]
         if dead:
             async with self._lock:
                 for ws in dead:
@@ -68,7 +68,8 @@ class AppState:
         self.host = str(web_cfg.get("host") or "0.0.0.0")
         self.port = int(web_cfg.get("port") or 8000)
         self.poll_interval = float(web_cfg.get("poll_interval_sec") or 1.5)
-        self.live_query_enabled = bool(web_cfg.get("query_enabled", True))
+        # 与 config.yaml/README 保持一致：自动属性查询默认关闭，仅手动点击时查询。
+        self.live_query_enabled = bool(web_cfg.get("query_enabled", False))
         self.live_query_interval = float(web_cfg.get("query_interval_sec") or 2.0)
         self.live_query_backoff = float(web_cfg.get("query_fail_backoff_sec") or 60.0)
 
@@ -85,11 +86,14 @@ class AppState:
         self.ws = ConnectionManager()
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._wake_event: Optional[asyncio.Event] = None
+        # 串行化后台轮询与演示事件注入，避免两者并发跑规则引擎导致重复处理/广播乱序。
+        self.cycle_lock = asyncio.Lock()
         self.rules = RuleEngine(
             crud=self.crud,
             rules_cfg=self.config.get("parking_rules"),
             jetson_cfg=self.config.get("jetson"),
             command_sender=self._send_command,
+            telemetry_interval_sec=web_cfg.get("telemetry_interval_sec", 20.0),
         )
         self.latest_payload: Dict[str, Any] = {}
         self.latest_logs: List[Dict[str, Any]] = []
@@ -121,11 +125,12 @@ class AppState:
         if event is None:
             await asyncio.sleep(timeout)
             return
+        # 先清后等：避免等待结束后清掉刚到达、尚未被消费的唤醒信号。
+        event.clear()
         try:
             await asyncio.wait_for(event.wait(), timeout=timeout)
         except asyncio.TimeoutError:
             pass
-        event.clear()
 
     def start_live_query(self) -> None:
         """后台定时调用应用侧属性查询，保证属性值不依赖设备主动上报。"""
@@ -166,14 +171,20 @@ class AppState:
                 self._query_stop.wait(wait)
 
     def _send_command(self, service_id: str, command_name: str,
-                      paras: Dict[str, Any]) -> (bool, str):
-        ok, msg, _data = self.client.create_command(service_id, command_name, paras)
-        return ok, msg
+                      paras: Dict[str, Any]) -> tuple:
+        """规则引擎下发命令回调，返回 (ok, msg, status, command_id)。"""
+        ok, msg, data = self.client.create_command(service_id, command_name, paras)
+        status = {
+            "huawei_cloud": "accepted",
+            "local_mock": "simulated",
+        }.get(self.client.app_mode, "confirmed")
+        return ok, msg, status if ok else "failed", (data or {}).get("command_id", "")
 
     def build_payload(self, alerts: Optional[List[Dict[str, Any]]] = None, *,
                       status: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-        payload = status if status is not None else self.client.get_status()
-        payload["latest_alert"] = (alerts or [None])[-1] if alerts else None
+        # 无参时复用已缓存的 status，绝不在事件循环里同步调用云端 SDK。
+        payload = dict(status if status is not None else (self.latest_payload or {}))
+        payload["latest_alert"] = alerts[-1] if alerts else None
         payload["mode"] = self.client.describe()
         payload["amqp"] = self.amqp.status()
         payload["logs"] = self.latest_logs[-12:]

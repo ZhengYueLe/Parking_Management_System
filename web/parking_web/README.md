@@ -70,9 +70,15 @@ AMQP 默认从环境变量读取接入凭证；`amqp.access_key` / `amqp.access_
 - `POST /api/demo/event` 模拟设备 `prop_post`（仅 local_mock）
 - `GET/POST/DELETE /api/whitelist` 白名单；`GET /api/records`、`/api/alarms`、`/api/history`
 
+## 放行与计费规则（与终端 LotStateMachine 对齐）
+
+- **入场**：第一次识别到车牌记为入场并下发 `GEAR_OPEN`。白名单车辆直接放行、车费恒为 0；非白名单临停车在有空位时放行并登记在场，车位已满时拒绝。
+- **离场**：终端以「摄像头连续 `plate_leave_reset_sec` 秒看不到车牌」判定离场，重发同一车牌 + 新 `eventTime`；Web 端据此走出场结算分支，用设备上报的入场/离场时刻计算时长：白名单 0 元，非白名单按 `(时长 - free_duration_sec) / billing_unit_sec` 向上取整乘 `rate_per_unit` 计费。
+- **一致性**：抬杆命令下发成功才推进进出场账本；每个 `(车牌, eventTime)` 事件持久化去重（`gate_command_attempts`），重启不重放；手动删除的默认白名单记入 `whitelist_removals`，重启不复活。
+
 ## 与报告的对应关系
 
 - 基本要求：大屏展示照明灯、温湿度、环境光、烟雾/火焰、进出场车牌、违停记录；支持属性查询与 `LIGHT_SWITCH` / `GEAR_OPEN` 命令下发。
 - 拓展要求（1）：通过华为云应用侧 SDK 远程查询、下发命令，并显示设备主动上报的数据。
-- 拓展要求（2）：白名单车牌（或授权校验事件）自动下发 `GEAR_OPEN` 抬杆。
+- 拓展要求（2）：白名单车牌（或授权校验事件）自动下发 `GEAR_OPEN` 抬杆；非白名单按离场时长计费。
 

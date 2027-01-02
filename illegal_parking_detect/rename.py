@@ -1,6 +1,6 @@
 import os
 
-FILE_PATH = "./images/set3"
+FILE_PATH = "./images/set4"
 
 def rename(bit, num, file_path):
     for file in os.listdir(file_path):
@@ -12,4 +12,4 @@ def rename(bit, num, file_path):
 
 if __name__ == "__main__":
     # bit 几位, 从 num 开始命名
-    rename(4, 233, FILE_PATH)
+    rename(4, 270, FILE_PATH)

@@ -71,16 +71,25 @@ def create_app(config: dict = None) -> FastAPI:
         """定时拉状态 → 跑规则引擎 → WS 广播。"""
         logger.info("poller started (interval=%.2fs, mode=%s)",
                     state.poll_interval, state.client.app_mode)
+        # 首帧基线：云端/网关模式启动时影子中可能残留上一次的车牌事件，
+        # 跳过首帧的车牌处理，等终端产生新 eventTime 再入场/出场，避免误放行或误计费。
+        baseline_pending = state.client.app_mode != "local_mock"
         while True:
             try:
-                status = state.client.get_status()
-                services = status.get("services") or {}
-                result = await asyncio.to_thread(state.rules.process_state, services)
-                alerts = result.get("alerts") or []
-                logs = result.get("logs") or []
-                if logs:
-                    state.latest_logs = (state.latest_logs + logs)[-60:]
-                payload = state.build_payload(alerts, status=status)
+                async with state.cycle_lock:
+                    status = await asyncio.to_thread(state.client.get_status)
+                    services = status.get("services") or {}
+                    result = {}
+                    if services:
+                        result = await asyncio.to_thread(
+                            state.rules.process_state, services,
+                            accept_plate_event=not baseline_pending)
+                        baseline_pending = False
+                    alerts = result.get("alerts") or []
+                    logs = result.get("logs") or []
+                    if logs:
+                        state.latest_logs = (state.latest_logs + logs)[-60:]
+                    payload = state.build_payload(alerts, status=status)
                 await state.ws.broadcast(payload)
             except asyncio.CancelledError:
                 raise

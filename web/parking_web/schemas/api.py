@@ -24,3 +24,4 @@ class DemoEventBody(BaseModel):
     authorized: Optional[bool] = None
     value: Optional[int] = None
     status: Optional[str] = None
+    snapshot: Optional[str] = None

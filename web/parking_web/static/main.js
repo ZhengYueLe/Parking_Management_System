@@ -149,7 +149,7 @@
     const el = $('query-result');
     if (!el) return;
     const badge = simulated
-      ? '<span class="tag tag-warn">本地模拟</span>'
+      ? '<span class="tag tag-warn">本地缓存（非实时）</span>'
       : '<span class="tag">实时</span>';
     el.innerHTML = '<div class="query-result-head"><b>' + esc(serviceId) + '</b>' + badge + '</div>' +
       '<pre>' + esc(JSON.stringify(properties || {}, null, 2)) + '</pre>';
@@ -554,9 +554,9 @@
         const cached = state.services[serviceId];
         if (cached) {
           showQueryResult(serviceId, cached, true);
-          toast(serviceId + ' 实时查询失败，已用本地缓存模拟', true);
+          toast(serviceId + ' 实时查询失败，以下仅为本地缓存值（非实时）', true);
         } else {
-          toast(e.message, true);
+          toast(serviceId + ' 实时查询失败：' + e.message, true);
         }
       }
     },

@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 """总览与实时推送：/api/status、/api/protocol、/api/messages、/ws/live。"""
 
+import asyncio
 import json
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
@@ -16,7 +17,9 @@ def _state(request: Request):
 
 @router.get("/api/status")
 async def api_status(request: Request):
-    return ok(_state(request).build_payload())
+    state = _state(request)
+    status = await asyncio.to_thread(state.client.get_status) if not state.latest_payload else None
+    return ok(state.build_payload(status=status))
 
 
 @router.get("/api/protocol")
@@ -34,7 +37,8 @@ async def ws_live(ws: WebSocket):
     state = ws.app.state.park
     await state.ws.connect(ws)
     try:
-        await ws.send_text(json.dumps(state.build_payload(), ensure_ascii=False))
+        status = await asyncio.to_thread(state.client.get_status) if not state.latest_payload else None
+        await ws.send_text(json.dumps(state.build_payload(status=status), ensure_ascii=False))
         while True:
             await ws.receive_text()  # 客户端心跳，只读不处理
     except WebSocketDisconnect:

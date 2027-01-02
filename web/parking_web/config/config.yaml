@@ -55,10 +55,14 @@ snapshots:
 
 parking_rules:
   total_spots: 12
+  # 非白名单的免费时长（秒）；白名单车辆恒为 0 元、不参与计费。
+  # 终端以「摄像头连续 leave_reset_sec 秒看不到车牌」判定离场并上报新 eventTime，
+  # Web 端据此结算：白名单免单，非白名单按 (时长-免费时长)/计费单元 计费。
   free_duration_sec: 600
   billing_unit_sec: 1800
   rate_per_unit: 2.0
-  reject_unknown_plate: true
+  # 允许非白名单临停入场并按离场时长计费；仅在车位已满时拒绝入场。
+  reject_unknown_plate: false
   default_whitelist:
     - plate: 苏USU125
       owner: 现场演示

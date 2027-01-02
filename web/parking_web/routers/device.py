@@ -23,7 +23,7 @@ async def api_query(request: Request, service_id: str):
         return fail("未知服务 service_id: %s" % service_id, CODE_BAD_REQUEST)
     msg = pc.make_prop_get_msg(service_id, list(schema.keys()))
     state.rules.log_message("downlink", msg)
-    okc, msg_text, data = state.client.query_properties(service_id)
+    okc, msg_text, data = await asyncio.to_thread(state.client.query_properties, service_id)
     if not okc:
         return fail(msg_text, CODE_BAD_REQUEST)
     rsp = pc.make_rsp_msg("prop_get_rsp", msg["request_id"],
@@ -36,8 +36,8 @@ async def api_query(request: Request, service_id: str):
 @router.post("/command")
 async def api_command(request: Request, body: CommandBody):
     state = _state(request)
-    okc, msg, data = state.client.create_command(
-        body.service_id, body.command_name, body.paras)
+    okc, msg, data = await asyncio.to_thread(
+        state.client.create_command, body.service_id, body.command_name, body.paras)
     if not okc:
         return fail(msg, CODE_BAD_REQUEST)
     # 人工下发命令按接口规范记录 command / command_rsp 消息
@@ -63,35 +63,37 @@ async def api_demo_event(request: Request, body: DemoEventBody):
     """模拟设备端主动上报（prop_post），仅 local_mock 模式可用。"""
     state = _state(request)
     kwargs = {}
-    for key in ("plate", "owner", "authorized", "value", "status"):
-        val = getattr(body, key)
+    for key in ("plate", "owner", "authorized", "value", "status", "snapshot"):
+        val = getattr(body, key, None)
         if val is not None:
             kwargs[key] = val
-    okc, msg, data = state.client.inject_demo_event(body.kind, **kwargs)
-    if not okc:
-        return fail(msg, CODE_BAD_REQUEST)
+    async with state.cycle_lock:
+        okc, msg, data = await asyncio.to_thread(
+            state.client.inject_demo_event, body.kind, **kwargs)
+        if not okc:
+            return fail(msg, CODE_BAD_REQUEST)
 
-    # 按接口规范记录设备端属性提交消息
-    sid_map = {
-        "plate": pc.SERVICE_ACCESS, "entry": pc.SERVICE_ACCESS,
-        "exit": pc.SERVICE_ACCESS, "access_auth": pc.SERVICE_ACCESS,
-        "fire": pc.SERVICE_FIRE, "smoke": pc.SERVICE_SMOKE,
-        "illegal": pc.SERVICE_VEHICLE, "clear": pc.SERVICE_ALARM,
-        "spots": pc.SERVICE_ENV, "light": pc.SERVICE_LIGHT,
-        "reset": pc.SERVICE_ALARM,
-    }
-    state.rules.log_message("uplink", pc.make_prop_post_msg(
-        sid_map.get(body.kind, pc.SERVICE_ACCESS), data))
+        # 按接口规范记录设备端属性提交消息
+        sid_map = {
+            "plate": pc.SERVICE_ACCESS, "entry": pc.SERVICE_ACCESS,
+            "exit": pc.SERVICE_ACCESS, "access_auth": pc.SERVICE_ACCESS,
+            "fire": pc.SERVICE_FIRE, "smoke": pc.SERVICE_SMOKE,
+            "illegal": pc.SERVICE_VEHICLE, "clear": pc.SERVICE_ALARM,
+            "spots": pc.SERVICE_ENV, "light": pc.SERVICE_LIGHT,
+            "reset": pc.SERVICE_ALARM,
+        }
+        state.rules.log_message("uplink", pc.make_prop_post_msg(
+            sid_map.get(body.kind, pc.SERVICE_ACCESS), data))
 
-    status = state.client.get_status()
-    result = await asyncio.to_thread(
-        state.rules.process_state, status.get("services") or {},
-        {"kind": body.kind, **kwargs} if body.kind == "access_auth" else None)
-    logs = result.get("logs") or []
-    if logs:
-        state.latest_logs = (state.latest_logs + logs)[-60:]
-    alerts = result.get("alerts") or []
-    payload = state.build_payload(alerts, status=status)
+        status = state.client.get_status()
+        result = await asyncio.to_thread(
+            state.rules.process_state, status.get("services") or {},
+            {"kind": body.kind, **kwargs} if body.kind == "access_auth" else None)
+        logs = result.get("logs") or []
+        if logs:
+            state.latest_logs = (state.latest_logs + logs)[-60:]
+        alerts = result.get("alerts") or []
+        payload = state.build_payload(alerts, status=status)
     await state.ws.broadcast(payload)
     return ok({
         "event": data,

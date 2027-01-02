@@ -15,6 +15,29 @@ CREATE TABLE IF NOT EXISTS whitelist_plates (
     created_at TEXT NOT NULL
 );
 
+-- 记录被手动删除的默认白名单车牌，避免重启后 seed_whitelist 又将其加回。
+CREATE TABLE IF NOT EXISTS whitelist_removals (
+    plate_number TEXT NOT NULL PRIMARY KEY
+);
+
+-- 每个车牌事件 (plate_number, event_key) 只提交一次抬杆命令，持久化去重，
+-- 避免 Web 重启后影子/AMQP 中的历史事件被重复放行或重复计费。
+CREATE TABLE IF NOT EXISTS gate_command_attempts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plate_number TEXT NOT NULL,
+    event_key TEXT NOT NULL,
+    event_time TEXT NOT NULL,
+    action TEXT NOT NULL,
+    command_status TEXT NOT NULL,
+    command_id TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_gate_attempt_event
+    ON gate_command_attempts(plate_number, event_key);
+CREATE INDEX IF NOT EXISTS idx_gate_attempt_plate
+    ON gate_command_attempts(plate_number, id DESC);
+
 CREATE TABLE IF NOT EXISTS parking_records (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     plate_number TEXT NOT NULL,
