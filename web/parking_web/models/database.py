@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS alarm_logs (
     service_id TEXT NOT NULL,
     message TEXT NOT NULL,
     plate_number TEXT DEFAULT '',
+    snapshot TEXT DEFAULT '',
     event_time TEXT NOT NULL,
     created_at TEXT NOT NULL
 );
@@ -77,6 +78,13 @@ class Database:
             self.conn.execute("PRAGMA journal_mode=WAL;")
             self.conn.execute("PRAGMA synchronous=NORMAL;")
             self.conn.executescript(SCHEMA_SQL)
+            # 旧数据库升级：告警表增加违规抓拍文件名。
+            try:
+                columns = {r[1] for r in self.conn.execute("PRAGMA table_info(alarm_logs)").fetchall()}
+                if "snapshot" not in columns:
+                    self.conn.execute("ALTER TABLE alarm_logs ADD COLUMN snapshot TEXT DEFAULT ''")
+            except sqlite3.Error:
+                pass
             self.conn.commit()
 
     def execute(self, sql: str, params: tuple = ()) -> Any:

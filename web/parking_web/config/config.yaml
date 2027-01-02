@@ -1,4 +1,4 @@
-# 智慧停车场 Web 端配置
+﻿# 智慧停车场 Web 端配置
 # 修改 app_mode 即可切换数据来源，无需改代码：
 #   local_mock     —— 内置模拟（默认，离线即可演示全部功能）
 #   gateway_direct —— 直连树莓派网关本地 API http://<ip>:<local_api_port>
@@ -7,37 +7,69 @@ web:
   host: 0.0.0.0
   port: 8000
   poll_interval_sec: 1.5
+  # 自动属性查询默认关闭；点击页面“实时查询”按钮时才调用 ListProperties。
+  # 设备主动上报通过 AMQP 实时更新页面。
+  query_enabled: false
+  query_interval_sec: 2.0
+  query_fail_backoff_sec: 60.0
   sqlite_path: ./data/parking_web.db
 
 huawei_app:
-  app_mode: local_mock
+  # local_mock | gateway_direct | huawei_cloud
+  app_mode: huawei_cloud
+  # 第 8 章做法：AK/SK 不写进代码或仓库。
+  # 未填写时，程序会读取环境变量：
+  #   HW_CLOUD_HTTPS_SDK_AK / HW_CLOUD_HTTPS_SDK_SK
   ak: YOUR_HUAWEI_AK
   sk: YOUR_HUAWEI_SK
-  project_id: YOUR_PROJECT_ID
-  device_id: parkinglot_controller_1
+  # 标准版/基础版实例使用应用侧 endpoint；单实例时 project_id/instance_id 可留空。
+  project_id: ""
+  device_id: 6b23a717e094d615928d2482_parkingIot_controller_1
   instance_id: ""
-  app_endpoint: iotda-app.cn-east-3.myhuaweicloud.com
+  app_endpoint: 9f5d47fdf1.st1.iotda-app.cn-east-3.myhuaweicloud.com
+
+# 第 8 章：华为云 IoTDA AMQP 数据推送（应用侧接收设备属性上报）
+amqp:
+  enabled: true
+  host: 9f5d47fdf1.st1.iotda-app.cn-east-3.myhuaweicloud.com
+  port: 5671
+  queue_name: gtw_prop_report_AMQP
+  # 未填写时读取环境变量 HW_CLOUD_AMQPS_SDK_AK / HW_CLOUD_AMQPS_SDK_AC
+  access_key: ""
+  access_code: ""
+  instance_id: ""
 
 gateway:
   ip: 127.0.0.1
   local_api_port: 8087
 
 jetson:
-  ip: 127.0.0.1
-  gate_stream_port: 5001
-  lot_stream_port: 5002
+  ip: 192.168.1.96
+  stream_port: 5002
   reentry_min_gap_sec: 15
+
+snapshots:
+  local_dir: "./data/illegal_parking"   # Web 本地抓拍图缓存目录
+  sync_interval_sec: 5
+  fetch_timeout_sec: 3
 
 parking_rules:
   total_spots: 12
   free_duration_sec: 600
   billing_unit_sec: 1800
   rate_per_unit: 2.0
-  reject_unknown_plate: false
+  reject_unknown_plate: true
   default_whitelist:
+    - plate: 苏USU125
+      owner: 现场演示
+      note: 现场演示白名单
     - plate: 浙A88888
       owner: 张同学
       note: 演示白名单
     - plate: 浙A66666
       owner: 李同学
       note: 演示白名单
+    - plate: 浙A00A80
+      owner: 李同学
+      note: 演示白名单
+

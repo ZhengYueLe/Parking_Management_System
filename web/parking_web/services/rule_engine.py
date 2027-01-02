@@ -112,11 +112,11 @@ class RuleEngine:
         logger.info("[rule] %s", text)
 
     def _push_alert(self, alarm_type: str, service_id: str, message: str,
-                    plate: str = "", event_time: str = "") -> Dict[str, Any]:
+                    plate: str = "", event_time: str = "", snapshot: str = "") -> Dict[str, Any]:
         event_time = event_time or pc.now_str()
-        alarm_id = self.crud.add_alarm(alarm_type, service_id, message, plate, event_time)
+        alarm_id = self.crud.add_alarm(alarm_type, service_id, message, plate, event_time, snapshot)
         alert = {"id": alarm_id, "type": alarm_type, "message": message,
-                 "plate": plate, "time": event_time}
+                 "plate": plate, "time": event_time, "snapshot": snapshot}
         self.pending_alerts.append(alert)
         if len(self.pending_alerts) > 50:
             self.pending_alerts = self.pending_alerts[-50:]
@@ -282,9 +282,10 @@ class RuleEngine:
         illegal_plate = str(veh.get("illegalPlate") or "").strip()
         if illegal_now and (not flags["illegal"] or illegal_plate != flags["illegal_plate"]):
             plate = illegal_plate or str(veh.get("plateNumber") or "").strip()
+            snapshot = str(veh.get("snapshot") or "").strip()
             self._push_alert("ILLEGAL_PARKING", pc.SERVICE_VEHICLE,
                              "警告，车辆 %s 违停！" % (plate or "未知车辆"),
-                             plate, str(veh.get("eventTime") or ""))
+                             plate, str(veh.get("eventTime") or ""), snapshot)
         flags["illegal"] = illegal_now
         flags["illegal_plate"] = illegal_plate
 

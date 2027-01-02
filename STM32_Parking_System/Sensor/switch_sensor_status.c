@@ -73,7 +73,7 @@ void gear_open(char * servo_name)
 {
 	if (strcmp(servo_name, "servo") == 0) {
 		switch_servo_status("servo", 1);   /* 抬杆 */
-		HAL_Delay(5000u);                  /* 10 秒后自动落杆 */
+		HAL_Delay(5000u);                  /* 5 秒后自动落杆 */
 		switch_servo_status("servo", 0);   /* 落杆 */
 	}
 }

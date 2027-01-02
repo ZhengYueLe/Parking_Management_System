@@ -43,6 +43,36 @@ def _is_placeholder(value: Any) -> bool:
     return text in _PLACEHOLDERS or text.upper().startswith("YOUR_")
 
 
+def _cfg_or_env(cfg: Dict[str, Any], key: str, env_names: Tuple[str, ...]) -> str:
+    """配置文件优先；占位符或空值时回退到环境变量（密钥不写进仓库）。"""
+    value = (cfg or {}).get(key)
+    if not _is_placeholder(value):
+        return str(value).strip()
+    for name in env_names:
+        value = os.environ.get(name)
+        if not _is_placeholder(value):
+            return str(value).strip()
+    return ""
+
+
+def _flatten_properties(props: Any) -> Dict[str, Any]:
+    """把华为云影子/AMQP 中的嵌套 properties 展开成一层属性字典。
+
+    网关历史上把 DeviceProperty 的 properties 字段再次包了一层，云端影子
+    会保存为 {"properties": {"fireStatus": false}}；AMQP 推送也沿用这个结构。
+    前端与物模型只认扁平属性，因此在这里统一兼容。
+    """
+    if not isinstance(props, dict):
+        return {}
+    out = dict(props)
+    while isinstance(out.get("properties"), dict):
+        nested = out.pop("properties")
+        merged = dict(out)
+        merged.update(nested)
+        out = merged
+    return out
+
+
 def _obj_to_dict(obj: Any) -> Dict[str, Any]:
     if obj is None:
         return {}
@@ -224,12 +254,16 @@ class _HuaweiCloudBackend:
         self._init_client()
 
     def _init_client(self) -> None:
-        ak = self.cfg.get("ak")
-        sk = self.cfg.get("sk")
+        # 按第 8 章：IAM 用户 AK/SK 放在环境变量中，不硬编码进仓库。
+        ak = _cfg_or_env(self.cfg, "ak", (
+            "HW_CLOUD_HTTPS_SDK_AK", "CLOUD_SDK_AK", "HW_CLOUD_SDK_AK"))
+        sk = _cfg_or_env(self.cfg, "sk", (
+            "HW_CLOUD_HTTPS_SDK_SK", "CLOUD_SDK_SK", "HW_CLOUD_SDK_SK"))
         endpoint = str(self.cfg.get("app_endpoint") or "").strip()
         project_id = self.cfg.get("project_id")
-        if _is_placeholder(ak) or _is_placeholder(sk):
-            self.error = "huawei_app.ak / sk 仍是占位符，请在 config.yaml 填写"
+        if not ak or not sk:
+            self.error = ("缺少应用侧 AK/SK：请在 config.yaml 填写，或设置环境变量 "
+                          "HW_CLOUD_HTTPS_SDK_AK / HW_CLOUD_HTTPS_SDK_SK")
             return
         if not endpoint or "iotda-app" not in endpoint:
             self.error = "huawei_app.app_endpoint 应为应用侧 iotda-app 域名"
@@ -315,11 +349,11 @@ class _HuaweiCloudBackend:
                 device_id=self.device_id, service_id=service_id))
             data = _obj_to_dict(self._client.list_properties(req))
             props: Dict[str, Any] = {}
-            for item in (data.get("properties") or []):
+            # SDK 的真实返回结构是 response.services[i].properties，不是顶层 properties。
+            services = (data.get("response") or {}).get("services") or []
+            for item in services:
                 item_d = _obj_to_dict(item)
-                name = item_d.get("property_name")
-                if name:
-                    props[name] = item_d.get("property_value")
+                props.update(_flatten_properties(item_d.get("properties")))
             return True, "ok", props
         except Exception as exc:  # noqa: BLE001
             return False, "ListProperties 失败：%s" % exc, {}
@@ -334,8 +368,16 @@ class _HuaweiCloudBackend:
             req = self._with_instance(self._req["command"](
                 device_id=self.device_id, body=body))
             data = _obj_to_dict(self._client.create_command(req))
-            return True, "ok", {"command_id": data.get("command_id", ""),
-                                "service_id": service_id, "command_name": command_name}
+            result = {
+                "command_id": data.get("command_id", ""),
+                "service_id": service_id,
+                "command_name": command_name,
+            }
+            # 第 8 章命令下发的同步返回里包含设备应答，保留给前端显示。
+            response = _obj_to_dict(data.get("response"))
+            if response:
+                result["response"] = response
+            return True, "ok", result
         except Exception as exc:  # noqa: BLE001
             return False, "CreateCommand 失败：%s" % exc, {}
 
@@ -352,10 +394,8 @@ class _HuaweiCloudBackend:
             if not sid:
                 continue
             reported = _obj_to_dict(entry_d.get("reported"))
-            props = reported.get("properties")
-            if props is None:
-                props = entry_d.get("properties") or {}
-            out[str(sid)] = dict(props) if isinstance(props, dict) else {}
+            props = reported if reported else (entry_d.get("properties") or {})
+            out[str(sid)] = _flatten_properties(props)
         return out
 
 
@@ -439,6 +479,10 @@ class HuaweiAppClient:
         self._lock = threading.RLock()
         self._last_services: Dict[str, Dict[str, Any]] = (
             {} if self.requested_mode == MODE_HUAWEI_CLOUD else pc.make_default_state())
+        self._amqp_services: Dict[str, Dict[str, Any]] = {}
+        self._amqp_seen_at: Dict[str, float] = {}
+        self._query_services: Dict[str, Dict[str, Any]] = {}
+        self._query_seen_at: Dict[str, float] = {}
         self._last_ok_ts = 0.0
         self._last_error = ""
         self._device_status: Optional[str] = None
@@ -479,9 +523,9 @@ class HuaweiAppClient:
     def streams(self) -> Dict[str, str]:
         j = self._jetson_cfg
         ip = str(j.get("ip") or "127.0.0.1")
+        port = j.get("stream_port") or j.get("lot_stream_port") or 5002
         return {
-            "gate_url": "http://%s:%s/video_feed" % (ip, j.get("gate_stream_port") or 5001),
-            "lot_url": "http://%s:%s/video_feed" % (ip, j.get("lot_stream_port") or 5002),
+            "camera_url": "http://%s:%s/video_feed" % (ip, port),
         }
 
     def describe(self) -> Dict[str, Any]:
@@ -527,6 +571,30 @@ class HuaweiAppClient:
                                 reported = pc.normalize_properties(sid, props)
                                 if reported:
                                     services[sid] = reported
+                        # 按“观测时间”合并 AMQP 推送和属性查询，避免旧的查询结果
+                        # 覆盖刚到达的实时推送（例如 smokeStatus=true 被旧 false 覆盖）。
+                        with self._lock:
+                            amqp_snapshot = {
+                                sid: (dict(props), self._amqp_seen_at.get(sid, 0.0))
+                                for sid, props in self._amqp_services.items()
+                            }
+                            query_snapshot = {
+                                sid: (dict(props), self._query_seen_at.get(sid, 0.0))
+                                for sid, props in self._query_services.items()
+                            }
+                        for sid in set(amqp_snapshot) | set(query_snapshot):
+                            if sid not in pc.SERVICE_PROPERTIES:
+                                continue
+                            sources = []
+                            if sid in query_snapshot:
+                                sources.append(query_snapshot[sid])
+                            if sid in amqp_snapshot:
+                                sources.append(amqp_snapshot[sid])
+                            sources.sort(key=lambda item: item[1])
+                            for props, _seen_at in sources:
+                                reported = pc.normalize_properties(sid, props)
+                                if reported:
+                                    services.setdefault(sid, {}).update(reported)
                         return services, meta
                     self._last_error = msg
                     self._device_status = None
@@ -562,6 +630,7 @@ class HuaweiAppClient:
     def query_properties(self, service_id: str) -> Tuple[bool, str, Dict[str, Any]]:
         if service_id not in pc.SERVICE_PROPERTIES:
             return False, "未知服务 service_id: %s" % service_id, {}
+        query_started = time.time()
         try:
             if self.mode == MODE_HUAWEI_CLOUD and self._cloud:
                 ok, msg, props = self._cloud.list_properties(service_id)
@@ -569,6 +638,12 @@ class HuaweiAppClient:
                     return False, msg, {}
                 self._last_ok_ts = time.time()
                 props = pc.normalize_properties(service_id, props)
+                if not props:
+                    # ListProperties 某些情况下返回空，退回设备影子读取当前值。
+                    ok_shadow, _msg_shadow, shadow = self._cloud.fetch_shadow()
+                    if ok_shadow:
+                        props = pc.normalize_properties(
+                            service_id, shadow.get(service_id, {}))
             elif self.mode == MODE_GATEWAY_DIRECT and self._gateway:
                 ok, msg, data = self._gateway.list_properties(service_id)
                 if not ok:
@@ -577,15 +652,20 @@ class HuaweiAppClient:
                 props = pc.normalize_properties(service_id, data.get("properties") or {})
             else:
                 props = self._mock.query(service_id)
-            self._merge_into_cache(service_id, props)
+            self._merge_into_cache(service_id, props, seen_at=query_started)
             return True, "ok", {"service_id": service_id, "realtime": True,
                                 "properties": props}
         except Exception as exc:  # noqa: BLE001
             return False, "实时查询异常：%s" % exc, {}
 
-    def _merge_into_cache(self, service_id: str, props: Dict[str, Any]) -> None:
+    def _merge_into_cache(self, service_id: str, props: Dict[str, Any],
+                          seen_at: Optional[float] = None) -> None:
         with self._lock:
             self._last_services.setdefault(service_id, {}).update(props or {})
+            if self.mode == MODE_HUAWEI_CLOUD:
+                self._query_services.setdefault(service_id, {}).update(props or {})
+                # 查询结果按“发起查询时刻”计龄；查询过程中到达的 AMQP 推送更晚、胜出。
+                self._query_seen_at[service_id] = seen_at or time.time()
 
     # ------------------------------------------------------------------ 核心 3：下发命令
     def create_command(self, service_id: str, command_name: str,
@@ -611,6 +691,40 @@ class HuaweiAppClient:
             return ok2, msg2, data
         except Exception as exc:  # noqa: BLE001
             return False, "下发命令异常：%s" % exc, {}
+
+    def ingest_amqp_payload(self, payload: Dict[str, Any]) -> Tuple[int, int]:
+        """把 AMQP 推送的 device.property 消息合并进状态缓存。
+
+        返回 (解析到的服务数, 实际更新属性数)。线程安全，供 AMQP 线程调用。
+        """
+        if not isinstance(payload, dict):
+            return 0, 0
+        body = ((payload.get("notify_data") or {}).get("body") or {})
+        services = body.get("services") or []
+        if not isinstance(services, list):
+            return 0, 0
+        merged: Dict[str, Dict[str, Any]] = {}
+        for item in services:
+            if not isinstance(item, dict):
+                continue
+            sid = str(item.get("service_id") or "")
+            if sid not in pc.SERVICE_PROPERTIES:
+                continue
+            props = _flatten_properties(item.get("properties"))
+            normalized = pc.normalize_properties(sid, props)
+            if normalized:
+                merged.setdefault(sid, {}).update(normalized)
+        if not merged:
+            return 0, 0
+        observed_at = time.time()
+        with self._lock:
+            for sid, props in merged.items():
+                self._amqp_services.setdefault(sid, {}).update(props)
+                self._amqp_seen_at[sid] = observed_at
+                self._last_services.setdefault(sid, {}).update(props)
+        self._last_ok_ts = observed_at
+        self._last_error = ""
+        return len(merged), sum(len(v) for v in merged.values())
 
     def inject_demo_event(self, kind: str, **kwargs: Any) -> Tuple[bool, str, Dict[str, Any]]:
         if self.mode != MODE_LOCAL_MOCK:

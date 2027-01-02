@@ -23,7 +23,7 @@ huawei_app:                        # Web 监控大屏使用（应用侧 HTTPS SD
   project_id: "YOUR_PROJECT_ID"
   instance_id: ""                  # 免费基础版通常留空或填控制台实例ID
   app_endpoint: "https://xxxxxxxxxx.st1.iotda-app.cn-east-3.myhuaweicloud.com"
-  device_id: "xxxxxxxx_parkinglot_controller_1"
+  device_id: "6b23a717e094d615928d2482_parkingIot_controller_1"
   shadow_poll_interval_sec: 1.5
 
 jetson:
@@ -40,9 +40,17 @@ jetson:
   yolo_conf_thres: 0.45            # YOLO 置信度阈值
   yolo_iou_thres: 0.45             # NMS IoU 阈值
   yolo_input_size: 640             # 模型输入边长
-  yolo_max_fps: 10                # GPU 推理实测 12~17 FPS，留余量给车牌与推流
-  plate_conf_thres: 0.85
-  plate_vote_frames: 3             # 连续 3 帧一致才确认车牌
+  yolo_max_fps: 2.5               # 降低负载：YOLO 约 2.5 FPS，避免 Jetson 持续满载
+  property_report_interval_sec: 2 # Jetson 所有属性每 2 秒上报一次
+  # 车牌识别后端：hyperlpr3（默认，推荐）或 legacy（旧版 hyperlpr 0.0.2）
+  plate_backend: "hyperlpr3"
+  # 如果 hyperlpr3 通过 --target 安装到独立目录，程序会把这个目录加入 sys.path；
+  # 目录不存在时仍会尝试系统环境中的 hyperlpr3，失败则回退旧版。
+  hyperlpr3_runtime: "/home/jetson/hyperlpr3_runtime"
+  hyperlpr3_detect_level: "low"     # low=320 检测模型，high=640（更慢）
+  plate_max_fps: 2.0               # 车牌识别限频，避免每帧跑 HyperLPR3；3 帧投票约 1.5 秒
+  plate_conf_thres: 0.55
+  plate_vote_frames: 3             # 最近滑动窗口内出现 3 次才确认车牌
   plate_stay_dedup_sec: 60         # 车牌持续停留在镜头前时 60s 内不重复上报
   plate_leave_reset_sec: 5         # 车牌离开画面满 5s 后判定车已离场
   reentry_min_gap_sec: 5           # 演示友好：入场后 5s 即可结算出场（原 15）
@@ -56,8 +64,8 @@ parking_rules:
   billing_unit_sec: 5              # 之后每 5 秒计费 1 个单位（原 10）
   rate_per_unit: 1.0               # 每单位 1.0 元
   default_whitelist:
-    - { plate: "浙A88888", owner: "VIP车主A", note: "固定月卡" }
-    - { plate: "浙A66666", owner: "物业管理", note: "内部车辆" }
+    - { plate: "苏USU125", owner: "VIP车主A", note: "固定月卡" }
+    - { plate: "浙A66666", owner: "物业管理", note: " " }
 
 web_dashboard:
   host: "0.0.0.0"

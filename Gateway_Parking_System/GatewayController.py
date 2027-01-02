@@ -232,66 +232,83 @@ class GatewayController:
             上报的消息则线程继续，否则线程阻塞
            '''
             logger.info("网关通过WIFI收到来自设备{}的消息:{}".format(tup_client_x,str_msg_dev_to_gtw))        
-            dict_msg_dev_to_gtw=json.loads(str_msg_dev_to_gtw)
-            msg_type= dict_msg_dev_to_gtw.get( 'msg_type',"")
+            decoder = json.JSONDecoder()
+            decode_pos = 0
+            received_text = str_msg_dev_to_gtw
+            while decode_pos < len(received_text):
+                while decode_pos < len(received_text) and received_text[decode_pos].isspace():
+                    decode_pos += 1
+                if decode_pos >= len(received_text):
+                    break
+                try:
+                    dict_msg_dev_to_gtw, decode_end = decoder.raw_decode(received_text, decode_pos)
+                except json.JSONDecodeError as exc:
+                    logger.error("网关解析终端{}的JSON失败: {}；原始内容: {}".format(
+                        terminal_ip, exc, received_text))
+                    break
+                decode_pos = decode_end
+                if not isinstance(dict_msg_dev_to_gtw, dict):
+                    continue
+                msg_type = dict_msg_dev_to_gtw.get('msg_type', "")
+                one_message_text = json.dumps(dict_msg_dev_to_gtw, ensure_ascii=False)
               
-            ''' 
-            *** 如果设备上报的消息是初上线时候上报的本终端职责消息(不加入北向队列)，
-                则需要将自己职责汇入到系统总的职责字典dict_在线终端职责总表中：
+                ''' 
+                *** 如果设备上报的消息是初上线时候上报的本终端职责消息(不加入北向队列)，
+                    则需要将自己职责汇入到系统总的职责字典dict_在线终端职责总表中：
 
-           ***  终端上报的自身职责表结构：
-           dict_自身职责表=
-           {  
-             'msg_type':"dev_duties",  
-             服务名1:{ "props":[属性名1,属性名2...], "commands":[命令名1,命令名2...] } ,  
-             服务名2:{ "props":[属性名1,属性名2...], "commands":[命令名1,命令名2...] } ,
-             ......    
-           }
+               ***  终端上报的自身职责表结构：
+               dict_自身职责表=
+               {  
+                 'msg_type':"dev_duties",  
+                 服务名1:{ "props":[属性名1,属性名2...], "commands":[命令名1,命令名2...] } ,  
+                 服务名2:{ "props":[属性名1,属性名2...], "commands":[命令名1,命令名2...] } ,
+                 ......    
+               }
 
-           ***以下程序段，根据每次新上线设备上报的自身职责表，创建/更新在线终端职责总表：
-           dict_在线终端职责总表=
-            {  
-              服务名1:{ "props":{属性名1：终端ip1，属性名2：终端ip2，...},
-                             "commands":{命令名1:终端ip1,命令名2:终端ip2,...,} },
-              服务名2:{ "props":{属性名1：终端ip1，属性名2：终端ip2，...},
-                             "commands":{命令名1:终端ip1,命令名2:终端ip2,...,} }
-               ..................  
-             }        
-             ''' 
-            if   msg_type== 'dev_duties':
-                dict_msg_dev_to_gtw.pop('msg_type')
-                dict_自身职责表=dict_msg_dev_to_gtw
-                for service_i   in   dict_自身职责表.keys():
-                    if service_i not in dict_在线终端职责总表.keys():
-                        dict_在线终端职责总表[service_i] ={}
-                        dict_在线终端职责总表[service_i]["props"] ={}
-                        dict_在线终端职责总表[service_i]["commands"] ={}
+               ***以下程序段，根据每次新上线设备上报的自身职责表，创建/更新在线终端职责总表：
+               dict_在线终端职责总表=
+                {  
+                  服务名1:{ "props":{属性名1：终端ip1，属性名2：终端ip2，...},
+                                 "commands":{命令名1:终端ip1,命令名2:终端ip2,...,} },
+                  服务名2:{ "props":{属性名1：终端ip1，属性名2：终端ip2，...},
+                                 "commands":{命令名1:终端ip1,命令名2:终端ip2,...,} }
+                   ..................  
+                 }        
+                 ''' 
+                if   msg_type== 'dev_duties':
+                    dict_msg_dev_to_gtw.pop('msg_type')
+                    dict_自身职责表=dict_msg_dev_to_gtw
+                    for service_i   in   dict_自身职责表.keys():
+                        if service_i not in dict_在线终端职责总表.keys():
+                            dict_在线终端职责总表[service_i] ={}
+                            dict_在线终端职责总表[service_i]["props"] ={}
+                            dict_在线终端职责总表[service_i]["commands"] ={}
                         
-                    for prop_i  in  dict_自身职责表[service_i]["props"]: 
-                        dict_在线终端职责总表[service_i]["props"][prop_i ]=terminal_ip
-                    for command_i  in  dict_自身职责表[service_i]["commands"]:
-                        dict_在线终端职责总表[service_i]["commands"][command_i ]=terminal_ip
-                logger.info("dict_在线终端职责总表={}".format(str(dict_在线终端职责总表)))
-                with open("在线终端职责总表.json", "w", encoding="utf-8") as f:
-                      json.dump(dict_在线终端职责总表, f, ensure_ascii=False, indent=2)
+                        for prop_i  in  dict_自身职责表[service_i]["props"]: 
+                            dict_在线终端职责总表[service_i]["props"][prop_i ]=terminal_ip
+                        for command_i  in  dict_自身职责表[service_i]["commands"]:
+                            dict_在线终端职责总表[service_i]["commands"][command_i ]=terminal_ip
+                    logger.info("dict_在线终端职责总表={}".format(str(dict_在线终端职责总表)))
+                    with open("在线终端职责总表.json", "w", encoding="utf-8") as f:
+                          json.dump(dict_在线终端职责总表, f, ensure_ascii=False, indent=2)
 
-            #以下根据消息类型，分发不同的北向队列
-            elif  msg_type== 'prop_set_rsp':
-                logger.info("将设备{}上报的属性设置应答消息{}加入该设备的北向管道north_propset_rsp ".\
-                            format(terminal_ip,dict_msg_dev_to_gtw))
-                dict_在线终端管道总表[terminal_ip]['north_propset_rsp'].put(str_msg_dev_to_gtw)
+                #以下根据消息类型，分发不同的北向队列
+                elif  msg_type== 'prop_set_rsp':
+                    logger.info("将设备{}上报的属性设置应答消息{}加入该设备的北向管道north_propset_rsp ".\
+                                format(terminal_ip,dict_msg_dev_to_gtw))
+                    dict_在线终端管道总表[terminal_ip]['north_propset_rsp'].put(one_message_text)
                 
-            elif  msg_type== 'prop_get_rsp':
-                logger.info("将设备{}上报的属性查询应答消息{}加入该设备的北向管道north_propget_rsp ".\
-                            format(terminal_ip,dict_msg_dev_to_gtw))
-                dict_在线终端管道总表[terminal_ip]['north_propget_rsp'].put(str_msg_dev_to_gtw)
+                elif  msg_type== 'prop_get_rsp':
+                    logger.info("将设备{}上报的属性查询应答消息{}加入该设备的北向管道north_propget_rsp ".\
+                                format(terminal_ip,dict_msg_dev_to_gtw))
+                    dict_在线终端管道总表[terminal_ip]['north_propget_rsp'].put(one_message_text)
 
-            elif  msg_type== 'command_rsp':
-                logger.info("将设备{}上报的命令应答消息{}加入该设备的北向管道north_command_rsp ".\
-                            format(terminal_ip,dict_msg_dev_to_gtw))
-                dict_在线终端管道总表[terminal_ip]['north_command_rsp'].put(str_msg_dev_to_gtw)
+                elif  msg_type== 'command_rsp':
+                    logger.info("将设备{}上报的命令应答消息{}加入该设备的北向管道north_command_rsp ".\
+                                format(terminal_ip,dict_msg_dev_to_gtw))
+                    dict_在线终端管道总表[terminal_ip]['north_command_rsp'].put(one_message_text)
 
-            else :
-                logger.info("将设备{}上报的属性提交消息{}加入该设备的北向管道north_prop_post ".\
-                            format(terminal_ip,dict_msg_dev_to_gtw))
-                dict_在线终端管道总表[terminal_ip]['north_prop_post'].put(str_msg_dev_to_gtw)
+                else :
+                    logger.info("将设备{}上报的属性提交消息{}加入该设备的北向管道north_prop_post ".\
+                                format(terminal_ip,dict_msg_dev_to_gtw))
+                    dict_在线终端管道总表[terminal_ip]['north_prop_post'].put(one_message_text)

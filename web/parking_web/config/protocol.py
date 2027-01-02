@@ -7,17 +7,18 @@
 
 import datetime
 import itertools
+import re
 import threading
 from typing import Any, Dict, List, Optional
 
 # --------------------------------------------------------------------------- 服务定义
-SERVICE_LIGHT = "LightMonitor"
-SERVICE_FIRE = "FireMonitor"
-SERVICE_SMOKE = "SmokeMonitor"
-SERVICE_ACCESS = "VehicleAccessMonitor"
-SERVICE_VEHICLE = "VehicleMonitor"
-SERVICE_ENV = "EnvironmentMonitor"
-SERVICE_ALARM = "AlarmMonitor"
+SERVICE_LIGHT = "LightMonitorControl"
+SERVICE_FIRE = "FireMonitorControl"
+SERVICE_SMOKE = "SmokeMonitorControl"
+SERVICE_ACCESS = "VehicleAccessMonitorControl"
+SERVICE_VEHICLE = "VehicleMonitorControl"
+SERVICE_ENV = "EnvironmentMonitorControl"
+SERVICE_ALARM = "AlarmMonitorControl"
 
 # 物模型：{服务名: {"props": {属性名: 类型}, "commands": {命令名: {参数名: 类型}}}}
 SERVICE_CONTRACT: Dict[str, Dict[str, Any]] = {
@@ -50,7 +51,7 @@ SERVICE_CONTRACT: Dict[str, Dict[str, Any]] = {
     },
     SERVICE_VEHICLE: {
         "title": "车辆违规监控",
-        "props": {"parkingRegular": "bool", "illegalPlate": "str(16)"},
+        "props": {"parkingRegular": "bool", "illegalPlate": "str(16)", "snapshot": "str(64)"},
         "commands": {},
         "duty": "JetsonNano",
     },
@@ -93,7 +94,7 @@ def make_default_state(total_spots: int = 12) -> Dict[str, Dict[str, Any]]:
         SERVICE_FIRE: {"fireStatus": False},
         SERVICE_SMOKE: {"smokeStatus": False},
         SERVICE_ACCESS: {"plateNumber": "", "eventTime": "", "gateStatus": False},
-        SERVICE_VEHICLE: {"parkingRegular": True, "illegalPlate": ""},
+        SERVICE_VEHICLE: {"parkingRegular": True, "illegalPlate": "", "snapshot": ""},
         SERVICE_ENV: {
             "temperature": 24.6, "humid": 52, "ambientLight": 38,
             "totalSpots": spots, "freeSpots": spots - 3,
@@ -118,7 +119,9 @@ def normalize_properties(service_id: str, props: Optional[Dict[str, Any]]) -> Di
         elif type_hint.startswith("decimal"):
             out[name] = _to_float(val, 0.0)
         elif type_hint.startswith("str"):
-            out[name] = str(val)[:16]
+            m = re.match(r"str\((\d+)\)", type_hint)
+            limit = int(m.group(1)) if m else 16
+            out[name] = str(val)[:limit]
         else:
             out[name] = val
     return out

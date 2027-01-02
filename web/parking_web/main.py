@@ -86,21 +86,46 @@ def create_app(config: dict = None) -> FastAPI:
                 raise
             except Exception as exc:  # noqa: BLE001 - 轮询绝不能因单次异常退出
                 logger.exception("poll loop error: %s", exc)
-            await asyncio.sleep(state.poll_interval)
+            # AMQP/属性查询有新数据时立即唤醒，否则按 1.5s 兜底刷新。
+            await state.wait_for_state_change(state.poll_interval)
+
+    async def snapshot_sync() -> None:
+        """把 Jetson 上的违规抓拍图同步到 Web 本地 data/snapshots 目录。"""
+        logger.info("snapshot sync started (dir=%s, interval=%.1fs)",
+                    state.snapshots.local_dir, state.snapshots.sync_interval)
+        while True:
+            try:
+                names = state.crud.list_snapshot_names()
+                for name in names:
+                    if state.snapshots.exists(name):
+                        continue
+                    ok = await asyncio.to_thread(state.snapshots.download, name)
+                    if not ok:
+                        # Jetson 当前离线，下一轮再试，避免一次卡住很久
+                        break
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("snapshot sync error: %s", exc)
+            await asyncio.sleep(state.snapshots.sync_interval)
 
     @app.on_event("startup")
     async def _startup() -> None:
+        state.start_amqp()
+        state.start_live_query()
         app.state.poll_task = asyncio.create_task(poller())
+        app.state.snapshot_task = asyncio.create_task(snapshot_sync())
 
     @app.on_event("shutdown")
     async def _shutdown() -> None:
-        task = getattr(app.state, "poll_task", None)
-        if task:
-            task.cancel()
-            try:
-                await task
-            except (asyncio.CancelledError, Exception):  # noqa: BLE001
-                pass
+        for attr in ("poll_task", "snapshot_task"):
+            task = getattr(app.state, attr, None)
+            if task:
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):  # noqa: BLE001
+                    pass
         state.close()
 
     app.include_router(dashboard.router)

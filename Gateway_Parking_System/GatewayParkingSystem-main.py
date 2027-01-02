@@ -55,12 +55,16 @@ def _async_raise(tid, exctype):
         exctype = type(exctype)
     res = ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, ctypes.py_object(exctype))
     if res == 0:
-        raise ValueError("invalid thread id")
-    elif res != 1:
+        # 终端重连时旧线程可能已经自行结束；跳过即可，不能让网关主线程崩溃。
+        logger.warning("待清理线程已经结束，跳过线程清理: tid=%s", tid)
+        return False
+    if res != 1:
     # if it returns a number greater than one, you're in trouble,
     # and you should call it again with exc=NULL to revert the effect
         ctypes.pythonapi.PyThreadState_SetAsyncExc(tid, None)
-        raise SystemError("PyThreadState_SetAsyncExc failed")
+        logger.warning("线程清理异常，已回滚: tid=%s", tid)
+        return False
+    return True
 
 
 

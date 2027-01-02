@@ -41,6 +41,7 @@ jetson:
   yolo_iou_thres: 0.45             # NMS IoU 阈值
   yolo_input_size: 640             # 模型输入边长
   yolo_max_fps: 2.5                # YOLO 推理限频（Jetson Nano CPU 可承受）
+  plate_max_fps: 2.0
   plate_conf_thres: 0.85
   plate_vote_frames: 3             # 连续 3 帧一致才确认车牌
   plate_stay_dedup_sec: 60         # 车牌持续停留在镜头前时 60s 内不重复上报

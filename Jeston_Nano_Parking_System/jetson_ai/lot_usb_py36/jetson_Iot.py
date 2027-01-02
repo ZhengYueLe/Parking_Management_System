@@ -47,6 +47,7 @@ Jetson 端在日志和 HTTP /health 中使用 ``jetson_gate`` 作为身份标识
 通信层实现见 ``gateway_communication/``。
 """
 import argparse
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
@@ -252,19 +253,106 @@ def _flatten(idxs) -> List[int]:
 # 车牌识别（HyperLPR）
 # ---------------------------------------------------------------------------
 class PlateRecognizer:
-    """HyperLPR 封装：连续 N 帧一致才确认，避免单帧误识别。"""
+    """车牌识别封装：默认 HyperLPR3，加载失败时回退旧版 HyperLPR。
 
-    def __init__(self, conf_thres: float = 0.7, vote_frames: int = 3) -> None:
-        self._recognize = None
+    HyperLPR3 返回 ``[plate_code, rec_confidence, plate_type, det_box]``；
+    旧版返回 ``[(plate_code, rec_confidence, ...), ...]``。
+    本类统一做候选筛选、滑动窗口投票，并保存最近一次车牌框供预览绘制。
+    """
+
+    def __init__(self, conf_thres: float = 0.7, vote_frames: int = 3,
+                 backend: str = "hyperlpr3", runtime: str = "",
+                 detect_level: str = "low") -> None:
         self.conf_thres = float(conf_thres)
         self.vote_frames = max(1, int(vote_frames))
-        self._candidate = ""
-        self._hits = 0
+        self._recent = deque(maxlen=max(5, self.vote_frames * 2))
+        self._last_error_log = 0.0
+        self._backend = (backend or "hyperlpr3").strip().lower()
+        if self._backend in ("v3", "3", "lpr3", "hyperlpr"):
+            self._backend = "hyperlpr3"
+        if self._backend not in ("hyperlpr3", "legacy"):
+            self._backend = "hyperlpr3"
+        self._runtime = os.path.expanduser(os.path.expandvars(str(runtime or ""))).strip()
+        self._detect_level = str(detect_level or "low").strip().lower()
+        self._catcher = None
+        self._recognize = None
+        self.last_box: Optional[Tuple[int, int, int, int]] = None
+        self.last_conf = 0.0
+        self.last_plate_type: Optional[int] = None
+
+    def _log_error(self, label: str, exc: Exception) -> None:
+        now = time.time()
+        if now - self._last_error_log >= 5.0:
+            print("[车牌] %s: %s" % (label, exc))
+            self._last_error_log = now
 
     def _ensure_loaded(self) -> None:
-        if self._recognize is None:
+        if self._backend == "hyperlpr3":
+            if self._catcher is not None:
+                return
+            try:
+                if self._runtime and os.path.isdir(self._runtime) and self._runtime not in sys.path:
+                    sys.path.insert(0, self._runtime)
+                import hyperlpr3 as lpr3
+                level = 1 if self._detect_level in ("high", "1", "true", "yes") else 0
+                self._catcher = lpr3.LicensePlateCatcher(detect_level=level)
+                print("[车牌] 后端: HyperLPR3 (detect_level=%s)" % self._detect_level)
+                return
+            except Exception as exc:
+                print("[车牌] HyperLPR3 加载失败: %s；回退旧版 HyperLPR" % exc)
+                self._backend = "legacy"
+
+        if self._backend == "legacy" and self._recognize is None:
             from hyperlpr import HyperLPR_plate_recognition
             self._recognize = HyperLPR_plate_recognition
+            print("[车牌] 后端: 旧版 HyperLPR")
+
+    @staticmethod
+    def _to_result_items(result) -> list:
+        items = []
+        for item in result or []:
+            if hasattr(item, "to_result"):
+                item = item.to_result()
+            if item:
+                items.append(item)
+        return items
+
+    def _save_box(self, box) -> None:
+        self.last_box = None
+        if box is None:
+            return
+        try:
+            vals = list(box)
+            if len(vals) == 4 and all(not isinstance(v, (list, tuple)) for v in vals):
+                self.last_box = (int(round(float(vals[0]))), int(round(float(vals[1]))),
+                                 int(round(float(vals[2]))), int(round(float(vals[3]))))
+            elif len(vals) == 4 and all(isinstance(v, (list, tuple)) and len(v) == 2 for v in vals):
+                xs = [float(v[0]) for v in vals]
+                ys = [float(v[1]) for v in vals]
+                self.last_box = (int(round(min(xs))), int(round(min(ys))),
+                                 int(round(max(xs))), int(round(max(ys))))
+        except (TypeError, ValueError, IndexError):
+            self.last_box = None
+
+    def _select_result(self, result, use_box: bool):
+        best = None
+        for item in self._to_result_items(result):
+            cand = str(item[0]).strip()
+            conf = float(item[1]) if len(item) > 1 else 0.0
+            if not cand or conf < self.conf_thres:
+                continue
+            plate_type = item[2] if len(item) > 2 else None
+            box = item[3] if (use_box and len(item) > 3) else None
+            if best is None or conf > best[0]:
+                best = (conf, cand, plate_type, box)
+        if best is None:
+            return None
+        conf, cand, plate_type, box = best
+        self.last_conf = conf
+        self.last_plate_type = plate_type
+        if use_box:
+            self._save_box(box)
+        return cand, conf
 
     def feed(self, frame_bgr) -> Optional[str]:
         """喂一帧，返回"已确认"的车牌号；未确认返回 None。"""
@@ -272,55 +360,48 @@ class PlateRecognizer:
         return plate
 
     def feed_with_presence(self, frame_bgr) -> Tuple[Optional[str], bool]:
-        """喂一帧，返回 ``(confirmed_plate, plate_detected_in_frame)``。
-
-        必须转 RGB：HyperLPR 期望 RGB 输入，传 BGR 识别率会明显下降。
-        """
+        """喂一帧，返回 ``(confirmed_plate, plate_detected_in_frame)``。"""
         confirmed, candidate = self.observe(frame_bgr)
         return confirmed, bool(candidate)
 
     def observe(self, frame_bgr) -> Tuple[Optional[str], str]:
         """返回已确认的车牌和本帧识别出的候选车牌。"""
-        import cv2
         self._ensure_loaded()
-        frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        self.last_box = None
+        self.last_conf = 0.0
+        self.last_plate_type = None
+
         try:
-            result = self._recognize(frame_rgb)
-        except Exception:
+            if self._backend == "hyperlpr3":
+                result = self._catcher(frame_bgr)
+                found = self._select_result(result, use_box=True)
+            else:
+                import cv2
+                frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+                result = self._recognize(frame_rgb)
+                found = self._select_result(result, use_box=False)
+        except Exception as exc:
+            self._log_error("车牌识别异常", exc)
+            self._recent.append("")
             return None, ""
 
-        plate = ""
-        if result:
-            # 返回形如 [(plate, conf, ...), ...]
-            for item in result:
-                if not item:
-                    continue
-                cand = str(item[0]).strip()
-                conf = float(item[1]) if len(item) > 1 else 0.0
-                if cand and conf >= self.conf_thres:
-                    plate = cand
-                    break
-
-        if not plate:
-            self._candidate = ""
-            self._hits = 0
+        if found is None:
+            self._recent.append("")
             return None, ""
 
-        if plate == self._candidate:
-            self._hits += 1
-        else:
-            self._candidate = plate
-            self._hits = 1
-
-        if self._hits >= self.vote_frames:
-            self._hits = 0            # 确认后清零，避免同一次停留反复触发
-            self._candidate = ""
+        plate = found[0]
+        # 滑动窗口投票：允许中间偶尔漏一帧或 OCR 抖动，不再要求严格连续。
+        self._recent.append(plate)
+        if self._recent.count(plate) >= self.vote_frames:
+            self._recent.clear()      # 确认后清零，避免同一次停留反复触发
             return plate, plate
         return None, plate
 
     def reset(self) -> None:
-        self._candidate = ""
-        self._hits = 0
+        self._recent.clear()
+        self.last_box = None
+        self.last_conf = 0.0
+        self.last_plate_type = None
 
 
 # ---------------------------------------------------------------------------
@@ -386,6 +467,8 @@ class LotStateMachine:
             self._plate_active = True
             self.last_plate = plate
             self.last_event_time = _fmt_time(now)
+            self.occupied_count += 1
+            self.spot_occupied = self.occupied_count > 0
             return {"type": "entry", "plate": plate, "event_time": self.last_event_time}
 
     def tick(self, now: float) -> Optional[Dict[str, Any]]:
@@ -400,6 +483,9 @@ class LotStateMachine:
             self._plate_active = False
             self._last_seen_ts = 0.0
             self.last_event_time = _fmt_time(now)
+            if self.occupied_count > 0:
+                self.occupied_count -= 1
+            self.spot_occupied = self.occupied_count > 0
             return {"type": "exit", "plate": plate, "event_time": self.last_event_time}
 
     def mark_plate_seen(self, plate: str, now: float) -> None:
@@ -416,35 +502,14 @@ class LotStateMachine:
 
     # -- 车位 -----------------------------------------------------------
     def on_detections(self, detections, now: float, total_spots: int = 3) -> Dict[str, Any]:
-        """根据 YOLO 结果更新车位状态，返回需要上报的属性。
+        """根据 YOLO 结果检测违停；车位空闲数由车牌进出场事件维护。
 
-        * 无检测框 → occupied_count=0（全部空闲）
-        * 检测到 N 个框 → occupied_count=min(total_spots, N)（按框数扣减）
-        * 有 car_illegal → 违停检测（持续 dwell 秒）
+        车来了在 on_plate() 中 occupied_count += 1，车走了在 tick() 中
+        occupied_count -= 1；freeSpots = totalSpots - occupied_count。
+        不再用 YOLO 车辆框数覆盖这个计数，否则会与进出场记录不一致。
         """
         with self._lock:
-            cap = max(1, int(total_spots))
-            observed = min(cap, len(detections))
-
             events: Dict[str, Any] = {"spot_changed": False, "illegal_changed": False, "illegal_plate_changed": False}
-
-            # ---- 车位去抖 ----
-            # 只有「连续 spot_debounce_frames 帧观测值一致」才把该值确认为新状态，
-            # 并且距上次上报至少 spot_min_report_sec 秒，避免单帧误检引发抖动。
-            if observed == self._spot_candidate:
-                self._spot_hits += 1
-            else:
-                self._spot_candidate = observed
-                self._spot_hits = 1
-
-            if (self._spot_hits >= self.spot_debounce_frames
-                    and observed != self.occupied_count):
-                if (now - self._last_spot_report) >= self.spot_min_report_sec:
-                    self.occupied_count = observed
-                    self._last_spot_report = now
-                    events["spot_changed"] = True
-                # 未到最小间隔则保持旧值，下一帧继续尝试
-
             self.spot_occupied = self.occupied_count > 0
             has_illegal = any(int(d[5]) == CLS_ILLEGAL for d in detections)
 
@@ -477,7 +542,7 @@ class LotStateMachine:
 
     # -- 上报载荷 -------------------------------------------------------
     def env_properties(self, total_spots: int = 3) -> Dict[str, Any]:
-        """EnvParkingMonitor 上报载荷（按 YOLO 框数扣减空闲车位）。"""
+        """EnvParkingMonitor 上报载荷（按车牌进出场事件扣减空闲车位）。"""
         with self._lock:
             cap = max(1, int(total_spots))
             occ = min(cap, self.occupied_count)
@@ -636,6 +701,7 @@ class JetsonLotApp:
         self.port = int(jcfg.get("gateway_port", 8086))
         self.stream_port = int(jcfg.get("lot_stream_port", 5002))
         self.total_spots = int(pcfg.get("total_spots", 3))
+        self.report_interval = max(0.2, float(jcfg.get("property_report_interval_sec", 2.0)))
 
         self.cam_w = int(jcfg.get("camera_width", 640))
         self.cam_h = int(jcfg.get("camera_height", 480))
@@ -648,6 +714,12 @@ class JetsonLotApp:
         self._frame_seq = 0
         self._preview_jpeg: Optional[bytes] = None
         self._preview_at = 0.0
+        self._plate_box: Optional[Tuple[int, int, int, int]] = None
+        self._plate_box_at = 0.0
+        self._plate_box_label = ""
+        self._plate_box_conf = 0.0
+        self._plate_font = None
+        self._plate_font_checked = False
         self._stop = threading.Event()
         self._httpd: Optional[_ReusableHTTPServer] = None
 
@@ -658,9 +730,13 @@ class JetsonLotApp:
             spot_debounce_frames=int(jcfg.get("spot_debounce_frames", 3)),
             spot_min_report_sec=float(jcfg.get("spot_min_report_sec", 2.0)),
         )
+        self.plate_max_fps = max(0.2, float(jcfg.get("plate_max_fps", 2.0)))
         self.plate_rec = PlateRecognizer(
             conf_thres=float(jcfg.get("plate_conf_thres", 0.7)),
             vote_frames=int(jcfg.get("plate_vote_frames", 3)),
+            backend=str(jcfg.get("plate_backend", "hyperlpr3")),
+            runtime=str(jcfg.get("hyperlpr3_runtime", "/home/jetson/hyperlpr3_runtime")),
+            detect_level=str(jcfg.get("hyperlpr3_detect_level", "low")),
         )
         self.detector: Optional[YoloOnnxDetector] = None
         self._yolo_cfg = {
@@ -714,10 +790,52 @@ class JetsonLotApp:
                 return self._preview_jpeg
         return self._encode_jpeg(self._get_frame())
 
+    def _draw_plate_text(self, img, text: str, x: int, y: int,
+                         color=(255, 170, 0)) -> None:
+        """只绘制白色车牌号文字；不加任何标签背景框。"""
+        import cv2
+        if not text:
+            return
+        if not self._plate_font_checked:
+            self._plate_font_checked = True
+            for font_path in (
+                "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+                "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+            ):
+                if not os.path.exists(font_path):
+                    continue
+                try:
+                    ft = cv2.freetype.createFreeType2()
+                    ft.loadFontData(fontFileName=font_path, id=0)
+                    self._plate_font = ft
+                    break
+                except Exception:
+                    self._plate_font = None
+        if self._plate_font is None:
+            (tw, th), _base = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.5, 1)
+            x = max(0, min(int(x), img.shape[1] - tw))
+            y = max(0, min(int(y), img.shape[0] - th))
+            cv2.putText(img, text, (x, y + th), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5, (0, 0, 0), 3, cv2.LINE_AA)
+            cv2.putText(img, text, (x, y + th), cv2.FONT_HERSHEY_SIMPLEX,
+                        0.5, (255, 255, 255), 1, cv2.LINE_AA)
+            return
+        try:
+            (tw, th), _base = self._plate_font.getTextSize(text, 16, 1)
+            x = max(0, min(int(x), img.shape[1] - tw))
+            y = max(0, min(int(y), img.shape[0] - th))
+            # 黑色细描边只用于保证白字在浅色车身上可见，不是矩形背景。
+            self._plate_font.putText(img, text, (x, y + th), 16,
+                                     (0, 0, 0), 3, cv2.LINE_AA, False)
+            self._plate_font.putText(img, text, (x, y + th), 16,
+                                     (255, 255, 255), 1, cv2.LINE_AA, False)
+        except Exception:
+            self._plate_font = None
+
     def _update_preview(self, frame, detections) -> None:
         import cv2
 
-        preview = frame.copy() if detections else frame
+        preview = frame.copy()
         for x1, y1, x2, y2, confidence, class_id in detections:
             label = "%s %.0f%%" % (CLASS_NAMES.get(class_id, "vehicle"), confidence * 100)
             color = (0, 60, 255) if class_id == CLS_ILLEGAL else (40, 220, 40)
@@ -729,6 +847,23 @@ class JetsonLotApp:
             cv2.rectangle(preview, (left, top), (left + width + 6, top + height + baseline + 6), color, -1)
             cv2.putText(preview, label, (left + 3, top + height + 3), cv2.FONT_HERSHEY_SIMPLEX,
                         0.5, (0, 0, 0), 1, cv2.LINE_AA)
+        now = time.time()
+        with self._frame_lock:
+            pbox = self._plate_box
+            pbox_at = self._plate_box_at
+            pbox_label = self._plate_box_label
+        if pbox is not None and now - pbox_at <= 1.0:
+            h, w = preview.shape[:2]
+            px1 = max(0, min(w - 1, int(pbox[0])))
+            py1 = max(0, min(h - 1, int(pbox[1])))
+            px2 = max(0, min(w - 1, int(pbox[2])))
+            py2 = max(0, min(h - 1, int(pbox[3])))
+            plate_label = str(pbox_label or "").strip()
+            pcolor = (255, 170, 0)
+            if plate_label:
+                ptop = max(0, py1 - 20)
+                pleft = max(0, min(px1, w - 100))
+                self._draw_plate_text(preview, plate_label, pleft, ptop, pcolor)
         jpeg = self._encode_jpeg(preview)
         if jpeg is not None:
             with self._frame_lock:
@@ -750,7 +885,13 @@ class JetsonLotApp:
     # -- 线程：车牌 -----------------------------------------------------
     def _plate_loop(self) -> None:
         last_seq = -1
+        interval = 1.0 / max(0.2, self.plate_max_fps)
+        next_allowed = 0.0
         while not self._stop.is_set():
+            now = time.time()
+            if now < next_allowed:
+                time.sleep(min(0.05, next_allowed - now))
+                continue
             with self._frame_lock:
                 frame = None if self._frame is None else self._frame.copy()
                 seq = self._frame_seq
@@ -758,6 +899,7 @@ class JetsonLotApp:
                 time.sleep(0.05)
                 continue
             last_seq = seq
+            next_allowed = now + interval
             try:
                 plate, candidate = self.plate_rec.observe(frame)
             except Exception as exc:
@@ -765,6 +907,20 @@ class JetsonLotApp:
                 time.sleep(0.2)
                 continue
             now = time.time()
+            box = self.plate_rec.last_box
+            conf = self.plate_rec.last_conf
+            if box is not None:
+                with self._frame_lock:
+                    self._plate_box = box
+                    self._plate_box_at = now
+                    self._plate_box_label = plate or candidate
+                    self._plate_box_conf = conf
+            else:
+                with self._frame_lock:
+                    self._plate_box = None
+                    self._plate_box_at = 0.0
+                    self._plate_box_label = ""
+                    self._plate_box_conf = 0.0
             if plate:
                 ev = self.state.on_plate(plate, now)
                 if ev:
@@ -779,7 +935,7 @@ class JetsonLotApp:
 
     # -- 线程：YOLO -----------------------------------------------------
     def _yolo_loop(self) -> None:
-        if self.detector is None:
+        if self.detector is None:  
             return
         interval = 1.0 / max(0.1, self._yolo_cfg["max_fps"])
         last_seq = -1
@@ -831,6 +987,20 @@ class JetsonLotApp:
                            self.state.vehicle_properties(ev["plate"], ev["event_time"]))
                 jetson_nano_property_post_to_gateway("EnvironmentMonitorControl",
                            self.state.env_properties(self.total_spots))
+
+    # -- 线程：定时会上报本机全部属性 --------------------------------
+    def _property_report_loop(self) -> None:
+        while not self._stop.is_set():
+            jetson_nano_property_post_to_gateway(
+                "VehicleAccessMonitorControl",
+                self.state.vehicle_access_query_state())
+            jetson_nano_property_post_to_gateway(
+                "VehicleMonitorControl",
+                self.state.illegal_properties())
+            jetson_nano_property_post_to_gateway(
+                "EnvironmentMonitorControl",
+                self.state.env_properties(self.total_spots))
+            self._stop.wait(self.report_interval)
 
     # -- 运行 -----------------------------------------------------------
     def run(self) -> None:
@@ -888,6 +1058,8 @@ class JetsonLotApp:
             threads.append(threading.Thread(target=self._yolo_loop,
                                             name="yolo", daemon=True))
         threads.append(threading.Thread(target=self._tick_loop, name="tick", daemon=True))
+        threads.append(threading.Thread(target=self._property_report_loop,
+                                        name="property-report", daemon=True))
 
         for t in threads:
             t.start()
@@ -959,6 +1131,7 @@ def _selftest() -> None:
     t = 1000.0
     ev = sm.on_plate("浙A88888", t)
     assert ev and ev["type"] == "entry", "首次识别应产生进场事件"
+    assert sm.env_properties(total_spots=3)["freeSpots"] == 2, "进场后空闲车位应减 1"
     print("[OK] 进场事件:", ev)
 
     assert sm.on_plate("浙A88888", t + 1) is None, "同一车牌不应重复进场"
@@ -969,33 +1142,22 @@ def _selftest() -> None:
 
     ev = sm.tick(t + 7)
     assert ev and ev["type"] == "exit", "超过 5s 应判定出场"
+    assert sm.env_properties(total_spots=3)["freeSpots"] == 3, "出场后空闲车位应加 1"
     print("[OK] 出场事件:", ev)
 
-    # 车位：无框=3/3 空闲
-    # 注意：车位判定带去抖（默认连续 3 帧一致才认定），所以这里连续喂 3 帧。
-    for k in range(3):
-        r = sm.on_detections([], t + 10 + k * 0.1, total_spots=3)
+    # 车位：以车辆进出场事件计数为准，不再由 YOLO 框数覆盖。
     env = sm.env_properties(total_spots=3)
-    assert r["occupied"] is False and env == {"totalSpots": 3, "freeSpots": 3}, "无检测框应为 3/3 空闲"
-    print("[OK] 无框=3/3 空闲")
+    assert env == {"totalSpots": 3, "freeSpots": 3}, "无在停车辆应为 3/3 空闲"
+    print("[OK] 无在停车辆=3/3 空闲")
 
-    # 车位：1 辆 car_parked=2/3 空闲且正常
-    for k in range(3):
-        r = sm.on_detections([(10, 10, 100, 100, 0.9, CLS_PARKED)],
-                             t + 11 + k * 0.1, total_spots=3)
+    sm.on_plate("浙A66666", t + 10)
     env = sm.env_properties(total_spots=3)
-    assert r["occupied"] is True and r["parking_regular"] is True and env == {"totalSpots": 3, "freeSpots": 2}
-    print("[OK] 1辆 car_parked=2/3 空闲+正常")
-
-    # 车位去抖：单帧抖动不应改变状态
-    before = sm.env_properties(total_spots=3)
-    sm.on_detections([], t + 12.0, total_spots=3)          # 突然丢框 1 帧
-    mid = sm.env_properties(total_spots=3)
-    assert mid == before, "单帧丢框不应立刻改车位状态"
-    sm.on_detections([(10, 10, 100, 100, 0.9, CLS_PARKED)], t + 12.1, total_spots=3)
-    after = sm.env_properties(total_spots=3)
-    assert after == before, "抖动恢复后状态应保持不变"
-    print("[OK] 车位去抖：单帧抖动被抑制")
+    assert env == {"totalSpots": 3, "freeSpots": 2}, "入场后应为 2/3 空闲"
+    print("[OK] 入场后 freeSpots-1")
+    sm.tick(t + 20)
+    env = sm.env_properties(total_spots=3)
+    assert env == {"totalSpots": 3, "freeSpots": 3}, "出场后应恢复 3/3 空闲"
+    print("[OK] 出场后 freeSpots+1")
 
     # 违停：需持续 dwell 秒
     r = sm.on_detections([(10, 10, 100, 100, 0.9, CLS_ILLEGAL)], t + 13, total_spots=3)

@@ -3,218 +3,354 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>智慧停车场监控系统 · Web 监控大屏</title>
-  <link rel="stylesheet" href="/static/style.css" />
+  <title>智慧停车场 · 实时监控</title>
+  <link rel="stylesheet" href="/static/style.css?v=20261230-1715" />
 </head>
 <body>
   <div id="alert-banner" class="alert-banner hidden" role="alert">
     <span class="alert-dot"></span>
     <span id="alert-text">警告</span>
-    <button id="alert-close" class="btn-ghost" title="关闭横幅">✕</button>
+    <button id="alert-close" class="alert-close" title="关闭横幅">×</button>
   </div>
 
   <header class="topbar">
     <div class="brand">
-      <span class="brand-mark">P</span>
-      <div>
-        <h1>智慧停车场监控系统</h1>
-        <p class="brand-sub">智能物联网实践 · 期末综合设计 · Web 应用端</p>
+      <div class="brand-mark" aria-hidden="true">P</div>
+      <div class="brand-text">
+        <h1>智慧停车场</h1>
+        <p>实时监控 · 设备管理</p>
       </div>
     </div>
-
-    <div class="kpi-row">
-      <div class="kpi"><label>空闲车位</label><b id="kpi-free">-</b><i>/ <span id="kpi-total">-</span></i></div>
-      <div class="kpi"><label>温度</label><b id="kpi-temp">-</b><i>℃</i></div>
-      <div class="kpi"><label>湿度</label><b id="kpi-hum">-</b><i>%</i></div>
-      <div class="kpi"><label>环境光</label><b id="kpi-ambient">-</b><i>%</i></div>
-      <div class="kpi"><label>烟雾</label><b id="kpi-smoke">-</b></div>
-      <div class="kpi"><label>道闸</label><b id="kpi-gate">-</b></div>
-    </div>
-
-    <div class="topbar-right">
+    <div class="topbar-meta">
       <span id="mode-badge" class="badge">模式加载中…</span>
       <span id="conn-badge" class="badge">连接中</span>
+      <span id="amqp-badge" class="badge">AMQP 未连接</span>
       <span id="clock" class="clock">--:--:--</span>
     </div>
   </header>
 
-  <main class="grid">
-    <!-- 左栏：视频 + 车位可视化 -->
-    <section class="col col-left">
-      <article class="card">
-        <h2>入口道闸视频 <small id="gate-stream-state" class="tag">待连接</small></h2>
-        <div class="video-box" id="gate-video-box">
-          <img id="gate-stream" alt="入口道闸视频流" />
-          <div class="video-placeholder show" id="gate-placeholder">
-            <div class="ph-icon">◉</div>
-            <p>入口视频离线</p>
-            <button class="btn btn-sm" onclick="App.retryStream('gate')">重试连接</button>
-          </div>
-        </div>
-      </article>
-
-      <article class="card">
-        <h2>场内车位视频 <small id="lot-stream-state" class="tag">待连接</small></h2>
-        <div class="video-box" id="lot-video-box">
-          <img id="lot-stream" alt="场内车位视频流" />
-          <div class="video-placeholder show" id="lot-placeholder">
-            <div class="ph-icon">◉</div>
-            <p>场内视频离线</p>
-            <button class="btn btn-sm" onclick="App.retryStream('lot')">重试连接</button>
-          </div>
-        </div>
-      </article>
-
-      <article class="card">
-        <h2>车位占用可视化 <small class="tag">EnvironmentMonitor</small></h2>
-        <div id="spots" class="spots"></div>
-        <p class="hint" id="spots-hint">-</p>
-      </article>
-
-      <article class="card">
-        <h2>网关 ↔ 设备 JSON 消息 <small class="tag">接口规范</small></h2>
-        <ul id="message-list" class="list list-msg"><li class="empty">等待消息…</li></ul>
-      </article>
+  <main class="page">
+    <section class="metrics" aria-label="环境摘要">
+      <div class="metric">
+        <span>温度</span>
+        <div class="metric-value"><strong id="kpi-temp">-</strong><small>℃</small></div>
+      </div>
+      <div class="metric">
+        <span>湿度</span>
+        <div class="metric-value"><strong id="kpi-hum">-</strong><small>%</small></div>
+      </div>
+      <div class="metric">
+        <span>环境光</span>
+        <div class="metric-value"><strong id="kpi-ambient">-</strong><small>%</small></div>
+      </div>
+      <div class="metric">
+        <span>总车位</span>
+        <div class="metric-value"><strong id="kpi-total-spots">-</strong><small>个</small></div>
+      </div>
+      <div class="metric">
+        <span>空闲车位</span>
+        <div class="metric-value"><strong id="kpi-free-spots">-</strong><small>个</small></div>
+      </div>
+      <div class="metric">
+        <span>烟雾</span>
+        <div class="metric-value"><strong id="kpi-smoke">-</strong></div>
+      </div>
+      <div class="metric">
+        <span>道闸</span>
+        <div class="metric-value"><strong id="kpi-gate">-</strong></div>
+      </div>
     </section>
 
-    <!-- 中栏：设备状态 + 控制 + 曲线 -->
-    <section class="col col-center">
-      <article class="card">
-        <h2>设备状态总览 <small class="tag">物模型 7 服务</small></h2>
-        <div class="status-grid">
-          <div class="status-item">
-            <label>照明 LightMonitor</label>
-            <div class="status-line">
-              <span id="st-light" class="pill">-</span>
-              <span class="mono">亮度 <b id="st-brightness">-</b>%</span>
+    <div class="dashboard">
+      <section class="column primary">
+        <div class="hero-row">
+        <article class="card camera-card">
+          <div class="card-head">
+            <div>
+              <h2>实时画面</h2>
+              <p class="card-sub">CSI 摄像头 · Jetson Nano</p>
+            </div>
+            <small id="camera-stream-state" class="tag">待连接</small>
+          </div>
+          <div class="video-box" id="camera-video-box">
+            <img id="camera-stream" alt="现场实时画面" />
+            <div class="video-placeholder show" id="camera-placeholder">
+              <div class="placeholder-icon">▣</div>
+              <p>摄像头未连接</p>
+              <button class="btn btn-sm" onclick="App.retryStream()">重新连接</button>
             </div>
           </div>
-          <div class="status-item">
-            <label>火焰 FireMonitor</label>
-            <div class="status-line">
-              <span id="st-fire" class="pill">-</span>
-              <span id="st-alarm" class="pill pill-dim">-</span>
-            </div>
+        </article>
+        <article class="card control-card">
+          <div class="card-head">
+            <h2>远程控制</h2>
+            <small class="muted">命令下发</small>
           </div>
-          <div class="status-item">
-            <label>烟雾 SmokeMonitor</label>
-            <div class="status-line"><span id="st-smoke" class="pill">-</span></div>
-          </div>
-          <div class="status-item">
-            <label>道闸 VehicleAccessMonitor</label>
-            <div class="status-line"><span id="st-gate" class="pill">-</span></div>
-          </div>
-          <div class="status-item span-2">
-            <label>最近识别车牌 / 时间</label>
-            <div class="status-line">
-              <span id="st-plate" class="plate">-</span>
-              <span id="st-platetime" class="mono dim">-</span>
-            </div>
-          </div>
-          <div class="status-item span-2">
-            <label>停车合规 VehicleMonitor</label>
-            <div class="status-line">
-              <span id="st-regular" class="pill">-</span>
-              <span class="mono">违停车牌 <b id="st-illegal" class="plate-sm">-</b></span>
-            </div>
-          </div>
-        </div>
-      </article>
 
-      <article class="card">
-        <h2>远程控制 <small class="tag">命令下发</small></h2>
-        <div class="ctrl-grid">
-          <div class="ctrl-group">
-            <h3>照明控制 <small class="mono dim">LightMonitor</small></h3>
+          <div class="control-block">
+            <h3>照明</h3>
             <div class="btn-row">
-              <button class="btn" onclick="App.command('LightMonitor','LIGHT_SWITCH',{switch:true})">开灯</button>
-              <button class="btn" onclick="App.command('LightMonitor','LIGHT_SWITCH',{switch:false})">关灯</button>
+              <button class="btn btn-sm" onclick="App.command('LightMonitorControl','LIGHT_SWITCH',{switch:true})">开灯</button>
+              <button class="btn btn-sm" onclick="App.command('LightMonitorControl','LIGHT_SWITCH',{switch:false})">关灯</button>
             </div>
             <div class="slider-row">
-              <span class="mono">亮度调节</span>
+              <label for="brightness-range">亮度</label>
               <input id="brightness-range" type="range" min="0" max="100" value="60" />
-              <button class="btn btn-sm btn-accent" onclick="App.setBrightness()">设置亮度</button>
+              <button class="btn btn-sm btn-accent" onclick="App.setBrightness()">设置</button>
             </div>
           </div>
-          <div class="ctrl-group">
-            <h3>道闸 / 报警 <small class="mono dim">GEAR_OPEN / ALARM_RESET</small></h3>
+
+          <div class="control-block">
+            <h3>道闸与报警</h3>
             <div class="btn-row">
-              <button class="btn btn-accent" onclick="App.command('VehicleAccessMonitor','GEAR_OPEN',{})">抬杆放行 (10s)</button>
-              <button class="btn btn-warn" onclick="App.command('AlarmMonitor','ALARM_RESET',{})">消警复位</button>
+              <button class="btn btn-sm btn-accent" onclick="App.command('VehicleAccessMonitorControl','GEAR_OPEN',{})">抬杆</button>
+              <button class="btn btn-sm btn-warn" onclick="App.command('AlarmMonitorControl','ALARM_RESET',{})">消警复位</button>
             </div>
           </div>
-          <div class="ctrl-group">
-            <h3>实时穿透查询 <small class="mono dim">prop_get</small></h3>
+
+          <div class="control-block">
+            <h3>实时查询</h3>
+            <div class="btn-row query-row">
+              <button class="btn btn-xs btn-outline" onclick="App.query('LightMonitorControl')">照明</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('FireMonitorControl')">火焰</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('SmokeMonitorControl')">烟雾</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('VehicleAccessMonitorControl')">车辆</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('VehicleMonitorControl')">违停</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('EnvironmentMonitorControl')">环境</button>
+              <button class="btn btn-xs btn-outline" onclick="App.query('AlarmMonitorControl')">报警</button>
+            </div>
+            <div id="query-result" class="query-result">等待实时查询…</div>
+          </div>
+
+          <details class="disclosure-inline" id="demo-group">
+            <summary>演示事件（仅本地模式）</summary>
             <div class="btn-row">
-              <button class="btn btn-outline" onclick="App.query('LightMonitor')">查照明</button>
-              <button class="btn btn-outline" onclick="App.query('FireMonitor')">查火焰</button>
-              <button class="btn btn-outline" onclick="App.query('SmokeMonitor')">查烟雾</button>
-              <button class="btn btn-outline" onclick="App.query('VehicleAccessMonitor')">查车辆进出</button>
-              <button class="btn btn-outline" onclick="App.query('VehicleMonitor')">查违停</button>
-              <button class="btn btn-outline" onclick="App.query('EnvironmentMonitor')">查环境</button>
-              <button class="btn btn-outline" onclick="App.query('AlarmMonitor')">查报警</button>
+              <button class="btn btn-xs" onclick="App.demo('plate',{plate:'浙A88888'})">白名单入场</button>
+              <button class="btn btn-xs" onclick="App.demo('plate',{plate:'浙A12345'})">临停入场</button>
+              <button class="btn btn-xs" onclick="App.demo('exit',{plate:'浙A12345'})">临停出场</button>
+              <button class="btn btn-xs" onclick="App.demo('access_auth',{plate:'浙A88888',authorized:true})">资格校验</button>
+              <button class="btn btn-xs btn-warn" onclick="App.demo('fire',{})">火警</button>
+              <button class="btn btn-xs btn-warn" onclick="App.demo('smoke',{})">烟雾</button>
+              <button class="btn btn-xs btn-warn" onclick="App.demo('illegal',{plate:'浙A66666'})">违停</button>
+              <button class="btn btn-xs" onclick="App.demo('clear',{})">全部复位</button>
             </div>
-          </div>
-          <div class="ctrl-group" id="demo-group">
-            <h3>演示事件注入 <small class="tag">仅 local_mock · prop_post</small></h3>
-            <div class="btn-row">
-              <button class="btn btn-sm" onclick="App.demo('plate',{plate:'浙A88888'})">白名单入场</button>
-              <button class="btn btn-sm" onclick="App.demo('plate',{plate:'浙A12345'})">临停入场</button>
-              <button class="btn btn-sm" onclick="App.demo('exit',{plate:'浙A12345'})">临停出场</button>
-              <button class="btn btn-sm" onclick="App.demo('access_auth',{plate:'浙A88888',authorized:true})">资格校验放行</button>
-              <button class="btn btn-sm btn-warn" onclick="App.demo('fire',{})">火警</button>
-              <button class="btn btn-sm btn-warn" onclick="App.demo('smoke',{})">烟雾</button>
-              <button class="btn btn-sm btn-warn" onclick="App.demo('illegal',{plate:'浙A66666'})">违停</button>
-              <button class="btn btn-sm" onclick="App.demo('spots',{value:8})">更新空位</button>
-              <button class="btn btn-sm" onclick="App.demo('clear',{})">全部复位</button>
-            </div>
-          </div>
+          </details>
+        </article>
         </div>
-      </article>
 
-      <article class="card">
-        <h2>环境时序曲线 <small class="tag">温度 / 湿度 / 环境光 / 空位</small></h2>
-        <canvas id="chart" class="chart" width="760" height="210"></canvas>
-      </article>
-    </section>
+        <article class="card sim-card">
+          <div class="card-head">
+            <div>
+              <h2>现场仿真</h2>
+              <p class="card-sub">照明、道闸与数据仪表盘</p>
+            </div>
+            <small class="muted">状态联动</small>
+          </div>
+          <div class="sim-grid">
+            <section class="sim-panel">
+              <h3>照明</h3>
+              <div class="bulb-stage">
+                <svg id="bulb-svg" class="bulb-svg" viewBox="0 0 100 130" role="img" aria-label="照明灯">
+                  <path class="bulb-glass" d="M50 10C29 10 14 27 14 48c0 16 9 27 19 36 4 4 6 8 6 14h22c0-6 2-10 6-14 10-9 19-20 19-36 0-21-15-38-36-38z"/>
+                  <path class="bulb-filament" d="M38 67Q50 48 62 67"/>
+                  <rect class="bulb-base" x="37" y="99" width="26" height="7" rx="2"/>
+                  <rect class="bulb-base" x="39" y="108" width="22" height="6" rx="2"/>
+                  <rect class="bulb-base" x="41" y="116" width="18" height="6" rx="2"/>
+                </svg>
+              </div>
+              <div class="sim-status-line">
+                <span id="sim-light-status" class="pill">-</span>
+                <span class="muted">亮度 <b id="sim-light-brightness">-</b>%</span>
+              </div>
+              <div class="brightness-meter"><div id="sim-brightness-fill" class="brightness-meter-fill"></div></div>
+            </section>
 
-    <!-- 右栏：告警 / 日志 / 白名单 / 账单 -->
-    <section class="col col-right">
-      <article class="card">
-        <h2>实时告警</h2>
-        <ul id="alarm-list" class="list list-alarm"><li class="empty">暂无告警</li></ul>
-      </article>
+            <section class="sim-panel">
+              <h3>道闸</h3>
+              <div class="gate-stage">
+                <svg id="gate-svg" class="gate-svg" viewBox="0 0 230 200" role="img" aria-label="道闸">
+                  <line x1="10" y1="184" x2="220" y2="184" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>
+                  <rect x="30" y="85" width="26" height="99" rx="6" fill="#475569"/>
+                  <rect class="gate-lamp" x="38" y="95" width="10" height="10" rx="5" fill="#94a3b8"/>
+                  <g id="gate-arm" class="gate-arm">
+                    <rect x="52" y="129" width="150" height="12" rx="6" fill="#f59e0b"/>
+                    <rect x="82" y="129" width="20" height="12" fill="#fff7ed"/>
+                    <rect x="122" y="129" width="20" height="12" fill="#fff7ed"/>
+                    <rect x="162" y="129" width="20" height="12" fill="#fff7ed"/>
+                  </g>
+                  <circle cx="52" cy="135" r="9" fill="#64748b"/>
+                </svg>
+              </div>
+              <div class="sim-status-line">
+                <span id="sim-gate-status" class="pill">-</span>
+                <span class="muted">抬杆 / 落杆</span>
+              </div>
+            </section>
 
-      <article class="card">
-        <h2>审核日志</h2>
-        <ul id="log-list" class="list list-log"><li class="empty">等待事件…</li></ul>
-      </article>
+            <section class="sim-panel sim-gauges-panel">
+              <h3>数据仪表盘</h3>
+              <div class="gauge-grid">
+                <div class="gauge">
+                  <div class="gauge-ring">
+                    <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-bg" cx="50" cy="50" r="38"/>
+                      <circle id="gauge-temp" class="gauge-fg gauge-temp" cx="50" cy="50" r="38"/>
+                    </svg>
+                    <div class="gauge-value"><b id="gauge-temp-value">-</b><small>℃</small></div>
+                  </div>
+                  <div class="gauge-label">温度</div>
+                </div>
+                <div class="gauge">
+                  <div class="gauge-ring">
+                    <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-bg" cx="50" cy="50" r="38"/>
+                      <circle id="gauge-hum" class="gauge-fg gauge-hum" cx="50" cy="50" r="38"/>
+                    </svg>
+                    <div class="gauge-value"><b id="gauge-hum-value">-</b><small>%</small></div>
+                  </div>
+                  <div class="gauge-label">湿度</div>
+                </div>
+                <div class="gauge">
+                  <div class="gauge-ring">
+                    <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-bg" cx="50" cy="50" r="38"/>
+                      <circle id="gauge-ambient" class="gauge-fg gauge-ambient" cx="50" cy="50" r="38"/>
+                    </svg>
+                    <div class="gauge-value"><b id="gauge-ambient-value">-</b><small>%</small></div>
+                  </div>
+                  <div class="gauge-label">环境光</div>
+                </div>
+                <div class="gauge">
+                  <div class="gauge-ring">
+                    <svg class="gauge-svg" viewBox="0 0 100 100" aria-hidden="true">
+                      <circle class="gauge-bg" cx="50" cy="50" r="38"/>
+                      <circle id="gauge-free" class="gauge-fg gauge-free" cx="50" cy="50" r="38"/>
+                    </svg>
+                    <div class="gauge-value"><b id="gauge-free-value">-</b><small>/<span id="gauge-free-total">-</span></small></div>
+                  </div>
+                  <div class="gauge-label">空闲车位</div>
+                </div>
+              </div>
+            </section>
+          </div>
+        </article>
 
-      <article class="card">
-        <h2>白名单管理 <small class="tag">自动抬杆</small></h2>
-        <form id="wl-form" class="wl-form" onsubmit="return App.addWhitelist(event)">
-          <input id="wl-plate" type="text" placeholder="车牌号，如 浙A88888" required />
-          <input id="wl-owner" type="text" placeholder="车主" />
-          <button class="btn btn-sm btn-accent" type="submit">添加</button>
-        </form>
-        <ul id="wl-list" class="list list-wl"><li class="empty">加载中…</li></ul>
-      </article>
+        <article class="card status-card">
+          <div class="card-head">
+            <h2>设备状态</h2>
+            <small class="muted">7 个服务</small>
+          </div>
+          <div class="status-list">
+            <div class="status-row">
+              <span class="status-label">照明</span>
+              <div class="status-value">
+                <span id="st-light" class="pill">-</span>
+                <span class="muted">亮度 <b id="st-brightness">-</b>%</span>
+              </div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">火焰</span>
+              <div class="status-value"><span id="st-fire" class="pill">-</span></div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">烟雾</span>
+              <div class="status-value"><span id="st-smoke" class="pill">-</span></div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">报警</span>
+              <div class="status-value"><span id="st-alarm" class="pill">-</span></div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">道闸</span>
+              <div class="status-value"><span id="st-gate" class="pill">-</span></div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">最近车牌</span>
+              <div class="status-value">
+                <span id="st-plate" class="plate">-</span>
+                <span id="st-platetime" class="muted mono">-</span>
+              </div>
+            </div>
+            <div class="status-row">
+              <span class="status-label">停车合规</span>
+              <div class="status-value">
+                <span id="st-regular" class="pill">-</span>
+                <span class="muted">违停 <b id="st-illegal" class="plate-sm">-</b></span>
+              </div>
+            </div>
+          </div>
+        </article>
 
-      <article class="card">
-        <h2>进出场与计费账单</h2>
-        <div class="table-wrap">
-          <table class="table" id="records-table">
-            <thead>
-              <tr><th>车牌</th><th>状态</th><th>入场</th><th>出场</th><th>时长</th><th>费用</th></tr>
-            </thead>
-            <tbody><tr><td colspan="6" class="empty">暂无记录</td></tr></tbody>
-          </table>
-        </div>
-      </article>
-    </section>
+        <article class="card">
+          <div class="card-head">
+            <h2>环境趋势</h2>
+            <small class="muted">温度 · 湿度 · 环境光</small>
+          </div>
+          <div id="chart" class="chart"></div>
+        </article>
+      </section>
+
+      <aside class="column secondary">
+        <article class="card">
+          <div class="card-head">
+            <h2>实时告警</h2>
+          </div>
+          <ul id="alarm-list" class="list list-alarm"><li class="empty">暂无告警</li></ul>
+        </article>
+
+        <article class="card snapshot-card">
+          <div class="card-head">
+            <h2>违规抓拍</h2>
+            <small class="muted">车牌 · 违规时间 · 64 张/页</small>
+          </div>
+          <div id="snapshot-list" class="snapshot-list"><div class="empty">暂无违规抓拍</div></div>
+          <div id="snapshot-pager" class="snapshot-pager"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>运行日志</h2>
+          </div>
+          <ul id="log-list" class="list list-log"><li class="empty">等待事件…</li></ul>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>白名单</h2>
+            <small class="muted">自动抬杆</small>
+          </div>
+          <form id="wl-form" class="wl-form" onsubmit="return App.addWhitelist(event)">
+            <input id="wl-plate" type="text" placeholder="车牌号，如 浙A88888" required />
+            <input id="wl-owner" type="text" placeholder="车主" />
+            <button class="btn btn-sm btn-accent" type="submit">添加</button>
+          </form>
+          <ul id="wl-list" class="list list-wl"><li class="empty">加载中…</li></ul>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <h2>进出场记录</h2>
+          </div>
+          <div class="table-wrap">
+            <table class="table" id="records-table">
+              <thead>
+                <tr><th>车牌</th><th>状态</th><th>入场</th><th>出场</th><th>时长</th><th>费用</th></tr>
+              </thead>
+              <tbody><tr><td colspan="6" class="empty">暂无记录</td></tr></tbody>
+            </table>
+          </div>
+        </article>
+
+        <details class="card disclosure-card">
+          <summary>通信消息</summary>
+          <ul id="message-list" class="list list-msg"><li class="empty">等待消息…</li></ul>
+        </details>
+      </aside>
+    </div>
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/main.js"></script>
+  <script src="/static/echarts.min.js"></script>
+  <script src="/static/main.js?v=20261230-1715"></script>
 </body>
 </html>

@@ -5,6 +5,8 @@ import asyncio
 import json
 import logging
 import os
+import threading
+import time
 from typing import Any, Dict, List, Optional
 
 from fastapi import WebSocket
@@ -14,6 +16,8 @@ from config.settings import BASE_DIR, load_config
 from crud.parking import ParkingCRUD
 from models.database import Database
 from services.rule_engine import RuleEngine
+from services.snapshot_store import SnapshotStore
+from utils.huawei_amqp import HuaweiAmqpListener
 from utils.huawei_client import HuaweiAppClient
 
 logger = logging.getLogger(__name__)
@@ -64,6 +68,9 @@ class AppState:
         self.host = str(web_cfg.get("host") or "0.0.0.0")
         self.port = int(web_cfg.get("port") or 8000)
         self.poll_interval = float(web_cfg.get("poll_interval_sec") or 1.5)
+        self.live_query_enabled = bool(web_cfg.get("query_enabled", True))
+        self.live_query_interval = float(web_cfg.get("query_interval_sec") or 2.0)
+        self.live_query_backoff = float(web_cfg.get("query_fail_backoff_sec") or 60.0)
 
         db_path = str(web_cfg.get("sqlite_path") or "./data/parking_web.db")
         if db_path != ":memory:" and not os.path.isabs(db_path):
@@ -73,7 +80,11 @@ class AppState:
         self.db = Database(self.db_path)
         self.crud = ParkingCRUD(self.db)
         self.client = HuaweiAppClient(self.config)
+        self.amqp = HuaweiAmqpListener(self.config, self._on_amqp_payload)
+        self.snapshots = SnapshotStore(self.config)
         self.ws = ConnectionManager()
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._wake_event: Optional[asyncio.Event] = None
         self.rules = RuleEngine(
             crud=self.crud,
             rules_cfg=self.config.get("parking_rules"),
@@ -83,6 +94,76 @@ class AppState:
         self.latest_payload: Dict[str, Any] = {}
         self.latest_logs: List[Dict[str, Any]] = []
         self.poll_task: Optional[asyncio.Task] = None
+        self._query_stop = threading.Event()
+        self._query_thread: Optional[threading.Thread] = None
+
+    def start_amqp(self) -> None:
+        """由 FastAPI startup 事件调用，避免 import 阶段连接云端。"""
+        self._loop = asyncio.get_running_loop()
+        self._wake_event = asyncio.Event()
+        self.amqp.start()
+
+    def _on_amqp_payload(self, payload: Dict[str, Any]) -> None:
+        """AMQP 线程收到数据后更新缓存，并唤醒主轮询立即广播。"""
+        self.client.ingest_amqp_payload(payload)
+        self._wakeup_poller()
+
+    def _wakeup_poller(self) -> None:
+        loop, event = self._loop, self._wake_event
+        if loop is not None and event is not None and loop.is_running():
+            try:
+                loop.call_soon_threadsafe(event.set)
+            except RuntimeError:
+                pass
+
+    async def wait_for_state_change(self, timeout: float) -> None:
+        event = self._wake_event
+        if event is None:
+            await asyncio.sleep(timeout)
+            return
+        try:
+            await asyncio.wait_for(event.wait(), timeout=timeout)
+        except asyncio.TimeoutError:
+            pass
+        event.clear()
+
+    def start_live_query(self) -> None:
+        """后台定时调用应用侧属性查询，保证属性值不依赖设备主动上报。"""
+        if not self.live_query_enabled or self.client.app_mode != "huawei_cloud":
+            return
+        if self._query_thread is not None and self._query_thread.is_alive():
+            return
+        self._query_stop.clear()
+        self._query_thread = threading.Thread(
+            target=self._live_query_loop, name="live-property-query", daemon=True)
+        self._query_thread.start()
+        logger.info("属性查询轮询已启动 (interval=%.2fs, backoff=%.0fs)",
+                    self.live_query_interval, self.live_query_backoff)
+
+    def _live_query_loop(self) -> None:
+        next_allowed: Dict[str, float] = {}
+        while not self._query_stop.is_set():
+            started = time.time()
+            for sid in list(pc.SERVICE_PROPERTIES):
+                if self._query_stop.is_set():
+                    break
+                if time.time() < next_allowed.get(sid, 0.0):
+                    continue
+                t0 = time.time()
+                try:
+                    self.client.query_properties(sid)
+                except Exception:  # noqa: BLE001
+                    logger.exception("自动属性查询失败: %s", sid)
+                    next_allowed[sid] = time.time() + self.live_query_backoff
+                    continue
+                elapsed = time.time() - t0
+                # 查询慢说明终端没有及时回复 prop_get，先退避，避免持续阻塞网关。
+                if elapsed > 5.0:
+                    next_allowed[sid] = time.time() + self.live_query_backoff
+            self._wakeup_poller()
+            wait = self.live_query_interval - (time.time() - started)
+            if wait > 0:
+                self._query_stop.wait(wait)
 
     def _send_command(self, service_id: str, command_name: str,
                       paras: Dict[str, Any]) -> (bool, str):
@@ -94,9 +175,15 @@ class AppState:
         payload = status if status is not None else self.client.get_status()
         payload["latest_alert"] = (alerts or [None])[-1] if alerts else None
         payload["mode"] = self.client.describe()
+        payload["amqp"] = self.amqp.status()
         payload["logs"] = self.latest_logs[-12:]
         self.latest_payload = payload
         return payload
 
     def close(self) -> None:
+        self._query_stop.set()
+        if self._query_thread is not None and self._query_thread.is_alive():
+            self._query_thread.join(timeout=2.0)
+        self._query_thread = None
+        self.amqp.stop()
         self.db.close()

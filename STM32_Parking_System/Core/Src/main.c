@@ -69,10 +69,13 @@ volatile uint8_t exti_key2_event = 0;
 volatile uint8_t gear_open_event = 0;
 static uint8_t key2_alarm_latched = 0;
 static uint32_t last_report_tick = 0;
-static uint8_t report_service_idx = 0;   /* 下一次要上报的服务下标 */
-static uint8_t report_services_left = 0;  /* 本轮还没处理的服务数 */
-static uint8_t report_cycle_active = 0;  /* 当前是否处于一轮上报中 */
-static uint32_t report_due_tick = 0;    /* 下一次上报服务的时刻 */
+volatile uint32_t immediate_report_mask = 0u;
+/* 非阻塞抬杆状态：每次只抬一次，禁止在抬杆期间重复触发 */
+static uint8_t gear_is_open = 0;
+static uint32_t gear_close_due_tick = 0;
+static uint32_t gear_last_change_tick = 0;
+#define GEAR_OPEN_HOLD_MS 2000u
+#define GEAR_REOPEN_COOLDOWN_MS 3000u
 static uint8_t alarm_report_left = 0;
 static uint32_t alarm_report_due = 0;
 static const int alarm_report_idx[3] = {1, 2, 6};  /* fire / smoke / alarm */
@@ -314,11 +317,13 @@ void stm32_command_process(char* request_id,char* service_id,
 				cJSON * json_item_lightSwitch=cJSON_GetObjectItem(paras,"switch");
 				int lightSwitch_val=json_item_lightSwitch->valueint;
 				switch_LED_status("ambient_light", lightSwitch_val);
+				immediate_report_mask |= (1u << 0);
 			}
 			else if (strcmp(command_name, "LIGHT_SWITCH_BRIGHTNESS") == 0){ 
 				cJSON * json_item_lightSwitch=cJSON_GetObjectItem(paras,"brightness");
 				int lightSwitch_val=json_item_lightSwitch->valueint;
 				switch_LED_brightness("ambient_light", lightSwitch_val);
+				immediate_report_mask |= (1u << 0);
 			}
 		}
 						
@@ -333,7 +338,7 @@ void stm32_command_process(char* request_id,char* service_id,
 		else if (strcmp(service_id, "AlarmMonitorControl") == 0) {
 			if 	(strcmp(command_name, "ALARM_RESET") == 0) { 
 				buzzer_reset("alarm");
-				
+				immediate_report_mask |= (1u << 1) | (1u << 2) | (1u << 6);
 			}
 		}
 					
@@ -742,6 +747,7 @@ int main(void)
 		exti_key1_event = 0;
 		key2_alarm_latched = 0;
 		alarm_stop();
+		immediate_report_mask |= (1u << 1) | (1u << 2) | (1u << 6);
 	}
 	/* (2.1) 没有烟雾、没有火焰且不是 KEY2 模拟火警时，自动消警 */
 	if (alarm_is_active() &&
@@ -749,12 +755,43 @@ int main(void)
 	    read_smoke_status("smoke") == 0 &&
 	    key2_alarm_latched == 0) {
 		alarm_stop();
+		immediate_report_mask |= (1u << 1) | (1u << 2) | (1u << 6);
 	}
-	/* (3) KEY0 或云端 GEAR_OPEN 抬杆，10 秒后自动落杆（gear_open 内部完成） */
+	/* (3) KEY0 或云端 GEAR_OPEN 抬杆，保持 2 秒后自动落杆；非阻塞，抬杆期间忽略重复触发 */
 	if (exti_key0_event || gear_open_event) {
+		uint32_t now_tick = HAL_GetTick();
 		exti_key0_event = 0;
 		gear_open_event = 0;
-		gear_open("servo");
+		if (!gear_is_open &&
+		    (gear_last_change_tick == 0u ||
+		     (uint32_t)(now_tick - gear_last_change_tick) >= GEAR_REOPEN_COOLDOWN_MS)) {
+			gear_is_open = 1;
+			gear_last_change_tick = now_tick;
+			switch_servo_status("servo", 1);
+			gear_close_due_tick = now_tick + GEAR_OPEN_HOLD_MS;
+			immediate_report_mask |= (1u << 3);
+		}
+	}
+	if (gear_is_open && (int32_t)(HAL_GetTick() - gear_close_due_tick) >= 0) {
+		gear_is_open = 0;
+		gear_last_change_tick = HAL_GetTick();
+		switch_servo_status("servo", 0);
+		immediate_report_mask |= (1u << 3);
+	}
+
+	/* (3.1) 状态变化立即上报：只发送被标记的服务，不等待 2 秒周期 */
+	if (immediate_report_mask != 0u) {
+		uint32_t report_mask = immediate_report_mask;
+		immediate_report_mask = 0u;
+		for (int i = 0; i < 7; i++) {
+			cJSON * props;
+			if ((report_mask & (1u << i)) == 0u)
+				continue;
+			props = cJSON_GetObjectItemCaseSensitive(services[i], "props");
+			if (props != NULL && cJSON_GetArraySize(props) > 0) {
+				stm32_property_post_to_gateway(service_names[i], props);
+			}
+		}
 	}
 
 	/* (4) 报警灯 LED1 闪烁 */
@@ -780,37 +817,15 @@ int main(void)
 		}
 	}
 
-	/* (5) 每 30 秒启动一轮服务上报；每个有效服务之间间隔 3 秒，用状态机计数，不阻塞主循环 */
-	if (!report_cycle_active) {
-		if ((uint32_t)(HAL_GetTick() - last_report_tick) >= 30000u) {
-			last_report_tick = HAL_GetTick();
-			report_service_idx = 0;
-			report_services_left = 7;
-			report_cycle_active = 1;
-			report_due_tick = HAL_GetTick();
-		}
-	}
-	if (report_cycle_active && (int32_t)(HAL_GetTick() - report_due_tick) >= 0) {
-		for (int n = 0; n < 7; n++) {
-			int i;
-			cJSON * props;
-			if (report_services_left == 0)
-				break;
-			i = report_service_idx;
-			report_service_idx++;
-			if (report_service_idx >= 7)
-				report_service_idx = 0;
-			report_services_left--;
-			props = cJSON_GetObjectItemCaseSensitive(services[i], "props");
+	/* (5) 每 2 秒向网关上报一次本机负责的全部服务属性 */
+	if ((uint32_t)(HAL_GetTick() - last_report_tick) >= 10000u) {
+		last_report_tick = HAL_GetTick();
+		for (int i = 0; i < 7; i++) {
+			cJSON * props = cJSON_GetObjectItemCaseSensitive(services[i], "props");
 			if (props == NULL || cJSON_GetArraySize(props) == 0)
 				continue;
 			stm32_property_post_to_gateway(service_names[i], props);
-			break;
 		}
-		if (report_services_left > 0)
-			report_due_tick = HAL_GetTick() + 3000u;
-		else
-			report_cycle_active = 0;
 	}
 
 	HAL_Delay(10);

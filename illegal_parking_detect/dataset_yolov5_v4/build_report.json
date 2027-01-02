@@ -1,0 +1,865 @@
+{
+  "generated_at": "2026-12-27T19:27:06",
+  "output": "E:\\learning\\Major\\IOT\\AIOT\\Parking_Management_System\\illegal_parking_detect\\dataset_yolov5_v4",
+  "source_sets": [
+    "set1",
+    "set2",
+    "set3",
+    "set4"
+  ],
+  "class_names": [
+    "car_parked",
+    "car_illegal"
+  ],
+  "class_id_map": {
+    "set1": {
+      "0": 0,
+      "1": 1,
+      "15": 1,
+      "16": 0
+    },
+    "set2": {
+      "0": 0,
+      "1": 1
+    },
+    "set3": {
+      "0": 0,
+      "1": 1,
+      "15": 1
+    },
+    "set4": {
+      "0": 1,
+      "1": 0,
+      "15": 1,
+      "16": 0
+    }
+  },
+  "mapping_note": "0/1 are legacy ids. set1-3 legacy: 0=car_parked,1=car_illegal. set4 legacy (set4.zip classes.txt): 0=car_illegal,1=car_parked. 15=car_illegal and 16=car_parked are the later labelImg ids.",
+  "label_source_policy": "For set1-3 the newer of the PascalVOC xml and YOLO txt is used per image (file modification time). Ties prefer txt. XML class names map by name. set4 has txt labels only; unlabeled set4 images are background.",
+  "label_sources_by_set": {
+    "set1": {
+      "txt": 40,
+      "xml": 45
+    },
+    "set2": {
+      "txt": 17,
+      "xml": 48
+    },
+    "set3": {
+      "txt": 11,
+      "xml": 26
+    },
+    "set4": {
+      "empty": 11,
+      "txt": 42
+    }
+  },
+  "sets": {
+    "set1": {
+      "images": 85,
+      "labeled": 85,
+      "background": 0,
+      "label_sources": {
+        "txt": 40,
+        "xml": 45
+      },
+      "raw_class_ids": {
+        "0": 32,
+        "1": 54
+      }
+    },
+    "set2": {
+      "images": 65,
+      "labeled": 65,
+      "background": 0,
+      "label_sources": {
+        "txt": 17,
+        "xml": 48
+      },
+      "raw_class_ids": {
+        "0": 13,
+        "1": 4
+      }
+    },
+    "set3": {
+      "images": 37,
+      "labeled": 37,
+      "background": 0,
+      "label_sources": {
+        "txt": 11,
+        "xml": 26
+      },
+      "raw_class_ids": {
+        "0": 13,
+        "1": 4
+      }
+    },
+    "set4": {
+      "images": 53,
+      "labeled": 42,
+      "background": 11,
+      "label_sources": {
+        "empty": 11,
+        "txt": 42
+      },
+      "raw_class_ids": {
+        "0": 1,
+        "15": 25,
+        "16": 16
+      }
+    }
+  },
+  "split": {
+    "v3_preserved_sets": [
+      "set1",
+      "set2",
+      "set3"
+    ],
+    "set4_seed": 20261227,
+    "set4_val_targets": {
+      "background": 2,
+      "car_illegal": 4,
+      "car_parked": 2
+    },
+    "set4_force_train": [
+      "0278",
+      "0318"
+    ],
+    "set4_val_images": [
+      "0273",
+      "0277",
+      "0282",
+      "0287",
+      "0301",
+      "0303",
+      "0313",
+      "0315"
+    ],
+    "set4_mixed_class_images": []
+  },
+  "counts": {
+    "train": {
+      "images": 203,
+      "background": 9,
+      "boxes": 300,
+      "car_parked": 125,
+      "car_illegal": 175,
+      "by_source": {
+        "set1": 72,
+        "set2": 55,
+        "set3": 31,
+        "set4": 45
+      }
+    },
+    "val": {
+      "images": 37,
+      "background": 2,
+      "boxes": 51,
+      "car_parked": 21,
+      "car_illegal": 30,
+      "by_source": {
+        "set1": 13,
+        "set2": 10,
+        "set3": 6,
+        "set4": 8
+      }
+    }
+  },
+  "total": {
+    "images": 240,
+    "background": 11,
+    "boxes": 351
+  },
+  "background_images": [
+    "set4/0278",
+    "set4/0286",
+    "set4/0287",
+    "set4/0288",
+    "set4/0289",
+    "set4/0290",
+    "set4/0299",
+    "set4/0304",
+    "set4/0308",
+    "set4/0309",
+    "set4/0313"
+  ],
+  "restored_from_zip": [
+    "set4/0318.jpg"
+  ],
+  "out_of_bounds_boxes": [],
+  "label_format_conflicts": [
+    {
+      "file": "0050.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:01:18"
+        }
+      }
+    },
+    {
+      "file": "0051.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-27T18:57:47"
+        }
+      }
+    },
+    {
+      "file": "0052.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-27T18:57:48"
+        }
+      }
+    },
+    {
+      "file": "0058.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:06:22"
+        }
+      }
+    },
+    {
+      "file": "0076.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 2,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:56:35"
+        },
+        "xml": {
+          "boxes": 6,
+          "car_parked": 2,
+          "car_illegal": 4,
+          "mtime": "2026-12-15T12:02:09"
+        }
+      }
+    },
+    {
+      "file": "0123.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 2,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 4,
+          "car_parked": 2,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:00:05"
+        }
+      }
+    },
+    {
+      "file": "0124.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 3,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 4,
+          "car_parked": 3,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T12:11:38"
+        }
+      }
+    },
+    {
+      "file": "0125.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 0,
+          "car_illegal": 3,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 5,
+          "car_parked": 0,
+          "car_illegal": 5,
+          "mtime": "2026-12-15T12:12:12"
+        }
+      }
+    },
+    {
+      "file": "0130.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T12:00:31"
+        }
+      }
+    },
+    {
+      "file": "0132.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T11:58:15"
+        }
+      }
+    },
+    {
+      "file": "0133.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:58:36"
+        }
+      }
+    },
+    {
+      "file": "0136.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 3,
+          "car_parked": 1,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:09:18"
+        }
+      }
+    },
+    {
+      "file": "0137.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 0,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:08:57"
+        }
+      }
+    },
+    {
+      "file": "0141.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 3,
+          "car_parked": 1,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:10:37"
+        }
+      }
+    },
+    {
+      "file": "0142.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 2,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 4,
+          "car_parked": 2,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:08:16"
+        }
+      }
+    },
+    {
+      "file": "0143.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 3,
+          "car_parked": 1,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:08:27"
+        }
+      }
+    },
+    {
+      "file": "0144.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 3,
+          "car_parked": 1,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T12:07:49"
+        }
+      }
+    },
+    {
+      "file": "0147.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 2,
+          "car_parked": 1,
+          "car_illegal": 1,
+          "mtime": "2026-12-15T12:08:44"
+        }
+      }
+    },
+    {
+      "file": "0149.jpg",
+      "set": "set1",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 3,
+          "car_parked": 1,
+          "car_illegal": 2,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 4,
+          "car_parked": 1,
+          "car_illegal": 3,
+          "mtime": "2026-12-15T12:03:47"
+        }
+      }
+    },
+    {
+      "file": "0170.jpg",
+      "set": "set2",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-27T19:01:30"
+        }
+      }
+    },
+    {
+      "file": "0198.jpg",
+      "set": "set2",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-27T19:06:21"
+        }
+      }
+    },
+    {
+      "file": "0202.jpg",
+      "set": "set2",
+      "chosen": "xml",
+      "candidates": {
+        "txt": {
+          "boxes": 1,
+          "car_parked": 1,
+          "car_illegal": 0,
+          "mtime": "2026-12-15T11:06:37"
+        },
+        "xml": {
+          "boxes": 1,
+          "car_parked": 0,
+          "car_illegal": 1,
+          "mtime": "2026-12-27T19:06:51"
+        }
+      }
+    }
+  ],
+  "xml_difficult_objects": [
+    {
+      "file": "0227.jpg",
+      "set": "set2",
+      "difficult": 1
+    }
+  ],
+  "v3_class_consistency": {
+    "ok": false,
+    "mismatches": [
+      {
+        "file": "0050.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0051.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0052.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0058.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0076.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 2,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 2,
+          "1": 4
+        }
+      },
+      {
+        "file": "0123.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 2,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      {
+        "file": "0124.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 3
+        },
+        "v4_counts": {
+          "0": 3,
+          "1": 1
+        }
+      },
+      {
+        "file": "0125.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 3
+        },
+        "v4_counts": {
+          "1": 5
+        }
+      },
+      {
+        "file": "0130.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 1
+        }
+      },
+      {
+        "file": "0132.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0133.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 1
+        }
+      },
+      {
+        "file": "0136.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 2
+        }
+      },
+      {
+        "file": "0137.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "1": 1
+        },
+        "v4_counts": {
+          "1": 2
+        }
+      },
+      {
+        "file": "0141.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 2
+        }
+      },
+      {
+        "file": "0142.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 2,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 2,
+          "1": 2
+        }
+      },
+      {
+        "file": "0143.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1,
+          "1": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 2
+        }
+      },
+      {
+        "file": "0144.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 2
+        }
+      },
+      {
+        "file": "0147.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 1
+        }
+      },
+      {
+        "file": "0149.jpg",
+        "set": "set1",
+        "v3_counts": {
+          "0": 1,
+          "1": 2
+        },
+        "v4_counts": {
+          "0": 1,
+          "1": 3
+        }
+      },
+      {
+        "file": "0170.jpg",
+        "set": "set2",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "1": 1
+        }
+      },
+      {
+        "file": "0198.jpg",
+        "set": "set2",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "1": 1
+        }
+      },
+      {
+        "file": "0202.jpg",
+        "set": "set2",
+        "v3_counts": {
+          "0": 1
+        },
+        "v4_counts": {
+          "1": 1
+        }
+      }
+    ]
+  },
+  "warnings": [
+    "Source labelImg classes.txt files still contain the placeholder classes (dog/person/cat/...); labels in v4 are normalised to 0/1.",
+    "v4 label classes differ from v3 for 22 image(s); this is expected because newer XML labels were used."
+  ]
+}

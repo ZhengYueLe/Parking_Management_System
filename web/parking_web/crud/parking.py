@@ -90,18 +90,41 @@ class ParkingCRUD:
 
     # ------------------------------------------------------------------ 告警
     def add_alarm(self, alarm_type: str, service_id: str, message: str,
-                  plate: str = "", event_time: str = "") -> int:
+                  plate: str = "", event_time: str = "", snapshot: str = "") -> int:
         ts = now_str()
         cur = self.db.execute(
             "INSERT INTO alarm_logs (alarm_type, service_id, message, plate_number,"
-            " event_time, created_at) VALUES (?,?,?,?,?,?)",
-            (alarm_type, service_id, message, plate or "", event_time or ts, ts))
+            " snapshot, event_time, created_at) VALUES (?,?,?,?,?,?,?)",
+            (alarm_type, service_id, message, plate or "", snapshot or "", event_time or ts, ts))
         return int(cur.lastrowid or 0)
 
     def list_alarms(self, limit: int = 50) -> List[Dict[str, Any]]:
         limit = max(1, min(int(limit or 50), 500))
         return self.db.query_all(
             "SELECT * FROM alarm_logs ORDER BY id DESC LIMIT ?", (limit,))
+
+    def list_snapshot_alarms(self, limit: int = 6, offset: int = 0) -> List[Dict[str, Any]]:
+        limit = max(1, min(int(limit or 6), 64))
+        offset = max(0, int(offset or 0))
+        return self.db.query_all(
+            "SELECT * FROM alarm_logs WHERE alarm_type = 'ILLEGAL_PARKING'"
+            " AND snapshot IS NOT NULL AND snapshot <> ''"
+            " ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
+
+    def count_snapshot_alarms(self) -> int:
+        row = self.db.query_one(
+            "SELECT COUNT(*) AS n FROM alarm_logs WHERE alarm_type = 'ILLEGAL_PARKING'"
+            " AND snapshot IS NOT NULL AND snapshot <> ''")
+        return int(row["n"]) if row else 0
+
+    def list_snapshot_names(self, limit: int = 2000) -> List[str]:
+        limit = max(1, min(int(limit or 2000), 5000))
+        rows = self.db.query_all(
+            "SELECT snapshot FROM alarm_logs WHERE alarm_type = 'ILLEGAL_PARKING'"
+            " AND snapshot IS NOT NULL AND snapshot <> ''"
+            " ORDER BY id DESC LIMIT ?", (limit,))
+        return [str(r.get("snapshot") or "").strip() for r in rows
+                if str(r.get("snapshot") or "").strip()]
 
     # ------------------------------------------------------------------ 时序
     def add_telemetry(self, temperature: float, humidity: int, ambient_light: int,
